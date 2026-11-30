@@ -49,8 +49,6 @@ Include the application version, Windows build, client channel, reproduction ste
 ## Credits
 十分感谢**雪蓉水儿**、**来块薄荷塘**对本项目的测试！
 
-The original capture utilities were created by **Shuiyin (水音)**. An archived version can be found in [backup-tool](https://github.com/inori-dream/miaomiao-launcher/tree/main/backup-tool).
-
 - [inori-dream/miaomiao-launcher](https://github.com/inori-dream/miaomiao-launcher) — client integration and archive utilities.
 - [BanterSR/Lolo](https://github.com/BanterSR/Lolo) — local service component and protocol identifiers.
 - [byzp/of-ps](https://github.com/byzp/of-ps) — protocol definitions and mappings.

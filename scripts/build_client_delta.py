@@ -55,7 +55,7 @@ def build(base, target, output):
                         target_manifest_sha256=hashlib.sha256(raw).hexdigest(), changed=changed, removed=removed)
         prefix = f'Journey-Desk-Delta-{previous}-to-{version}-Windows-x64/'
         expected_name = prefix[:-1] + '.zip'
-        if output.name != expected_name:
+        if output.name not in {expected_name, f'miaomiao-Journey-Delta-{previous}-to-{version}-Windows-x64.zip'}:
             raise ValueError('Delta filename does not match release versions')
         output.parent.mkdir(parents=True, exist_ok=True)
         try:

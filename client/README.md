@@ -1,4 +1,4 @@
-# Client update implementation
+# miaomiao Journey update implementation
 
 Signed release checks, file-delta downloads, verified local-file reuse, full-package fallback, and in-place replacement with rollback. The public trust configuration contains no signing secret.
 

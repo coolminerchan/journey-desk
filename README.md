@@ -7,9 +7,9 @@
 
 “能。我把它带回家了。”
 
-# journey-desk
+# miaomiao Journey
 
-A desktop companion for local archives and configured client sessions.
+A Windows x64 client for single-player archives and invited online sessions.
 
 ## Setup
 
@@ -23,6 +23,8 @@ Only the client package is needed. An existing compatible client installation is
 ## Usage
 
 Import an account archive for local use, or import a connection Key supplied by your administrator. Select the existing installation when prompted.
+
+Single-player saves are separated by login UID. The selected save can receive history-only and social-only supplements, and local helpers can add coins, starstones, diamonds, capsule tokens, and supported emote/action unlocks after a preview and backup. Updating the launcher does not automatically reimport an older archive. See the [single-player guide](docs/single-player.md) and [1.0.0 release notes](docs/RELEASE-1.0.0.md).
 
 Saved-home archives can be added to a local save's collection and visited using their owner UID. This keeps the player's own home unchanged.
 

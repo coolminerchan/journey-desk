@@ -9,8 +9,8 @@ const args = Object.fromEntries(process.argv.slice(2).map(value => {
 }))
 if (!['package', 'version', 'key', 'output'].every(name => args[name]) || !/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(args.version))
   throw new Error('Use --package=FILE --version=X.Y.Z --key=PRIVATE_KEY_FILE --output=FILE')
-const filename = `Journey-Desk-${args.version}-Windows-x64.zip`
-if (basename(args.package) !== filename) throw new Error('Package name and version do not match')
+const filename = basename(args.package)
+if (!['miaomiao-Journey-' + args.version + '-Windows-x64.zip', 'Journey-Desk-' + args.version + '-Windows-x64.zip'].includes(filename)) throw new Error('Package name and version do not match')
 const trust = JSON.parse(await readFile(fileURLToPath(new URL('../client/client-update.json', import.meta.url)), 'utf8'))
 const body = await readFile(args.package)
 const deltas = []
@@ -23,7 +23,7 @@ if (args.deltas) {
     if (typeof entry !== 'string') throw Error('Invalid delta sidecar path')
     const path = resolve(dirname(args.deltas), entry)
     const item = JSON.parse(await readFile(path, 'utf8'))
-    if (item.version !== args.version || item.file !== `Journey-Desk-Delta-${item.from_version}-to-${args.version}-Windows-x64.zip`)
+    if (item.version !== args.version || ![`miaomiao-Journey-Delta-${item.from_version}-to-${args.version}-Windows-x64.zip`, `Journey-Desk-Delta-${item.from_version}-to-${args.version}-Windows-x64.zip`].includes(item.file))
       throw Error('Delta sidecar version or filename mismatch')
     const deltaFile = join(dirname(path), item.file), content = await readFile(deltaFile)
     if (content.length !== item.bytes || createHash('sha256').update(content).digest('hex') !== item.sha256)

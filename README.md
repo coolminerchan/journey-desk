@@ -24,7 +24,7 @@ Only the client package is needed. An existing compatible client installation is
 
 Import an account archive for local use, or import a connection Key supplied by your administrator. Select the existing installation when prompted.
 
-Single-player saves are separated by login UID. The selected save can receive history-only and social-only supplements, and local helpers can add coins, starstones, diamonds, capsule tokens, and supported emote/action unlocks after a preview and backup. Updating the launcher does not automatically reimport an older archive. See the [single-player guide](docs/single-player.md) and [1.0.1 release notes](docs/RELEASE-1.0.1.md).
+Single-player saves are separated by login UID. The selected save can receive history-only and social-only supplements, and local helpers can add coins, starstones, diamonds, capsule tokens, and supported emote/action unlocks after a preview and backup. Updating the launcher does not automatically reimport an older archive. See the [single-player guide](docs/single-player.md) and [1.0.2 release notes](docs/RELEASE-1.0.2.md).
 
 Saved-home archives can be added to a local save's collection and visited using their owner UID. This keeps the player's own home unchanged.
 
@@ -34,7 +34,7 @@ Updates can be checked in Client Settings. Startup checks can be disabled there.
 
 ## Invited online playtest
 
-Online access is by invitation to the administrator's private server. Each player imports their own privately issued connection Key; no server deployment or shared account credential is distributed here. The current online test uses the verified TapTap program/resource combination documented in the client guide. Bilibili single-player support remains available; online version compatibility is checked separately.
+Online access is by invitation to the administrator's private server. Each player imports their own privately issued connection Key; no server deployment or shared account credential is distributed here. The verified TapTap and Bilibili PC builds documented in the client guide are supported when the channel, program, resources and server compatibility profile match. Program fingerprints and signed-resource checks remain enabled.
 
 Single-player play remains included, together with its local engine, corresponding source and dependency licenses. Shared-channel scene histories without consistent account ownership are retained as raw archive evidence, rather than promoted to personal completion states.
 

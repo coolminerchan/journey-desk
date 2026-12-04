@@ -1,7 +1,7 @@
 import { createHash, randomUUID, verify } from 'node:crypto'
 import { lstat, mkdir, open, readFile, rename, rm, unlink } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import { atomicJSON, canonicalDirectory, inside, startApply, verifyBasePackage } from './client-update-install.mjs'
+import { atomicJSON, canonicalDirectory, inside, startApply, verifyBasePackage, verifyPackage, MANIFEST, EXECUTABLE } from './client-update-install.mjs'
 
 const VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/
 const SOURCES = [
@@ -57,7 +57,13 @@ export function signedRelease(envelope, trust, currentVersion) {
       versions.add(delta.from_version)
     }
   }
-  return { ...payload, newer: newer(payload.version, currentVersion) }
+  const targets = new Set((payload.deltas ?? []).map(delta => delta.target_manifest_sha256))
+  if (payload.target_manifest_sha256 !== undefined) {
+    if (typeof payload.target_manifest_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(payload.target_manifest_sha256)) throw Error('更新清单校验值无效')
+    targets.add(payload.target_manifest_sha256)
+  }
+  if (targets.size > 1) throw Error('更新目标清单不一致')
+  return { ...payload, manifestHash: [...targets][0], newer: newer(payload.version, currentVersion) }
 }
 
 async function request(original, source, limit, receive, fetcher = fetch, signal, timeouts = {}) {
@@ -130,6 +136,44 @@ export class ClientUpdater {
       throw error
     } finally { this.running = false; this.abort = null }
   }
+  async restorePrepared() {
+    if (this.running || !this.idle()) return false
+    this.running = true
+    try {
+      const root = await canonicalDirectory(this.root)
+      const path = join(root, 'prepared.json'), info = await lstat(path)
+      if (!info.isFile() || info.isSymbolicLink() || info.size > 65536) return false
+      const record = JSON.parse(await readFile(path, 'utf8'))
+      const { trust, version } = await this.config()
+      if (record.schema !== 2 || version !== record.fromVersion) return false
+      const release = signedRelease(record.envelope, trust, version)
+      if (!release.newer || record.version !== release.version || dirname(record.path) !== root ||
+          !/^version-\d+\.\d+\.\d+-[a-f0-9-]{36}$/.test(basename(record.path)) ||
+          !basename(record.path).startsWith('version-' + release.version + '-')) return false
+      const stage = await canonicalDirectory(record.path)
+      const delta = release.deltas?.find(row => row.from_version === version && row.sha256 === record.sha256)
+      if (record.sha256 !== release.sha256 && !delta) return false
+      let expected = release.manifestHash
+      if (!expected) {
+        if (typeof record.archive !== 'string' || !/^client-\d+\.\d+\.\d+-[a-f0-9-]{36}\.zip$/.test(record.archive) ||
+            !record.archive.startsWith('client-' + release.version + '-')) return false
+        const archive = join(root, record.archive), item = await lstat(archive)
+        if (!item.isFile() || item.isSymbolicLink() || item.size !== release.bytes) return false
+        const args = ['-B', '-X', 'utf8', join(this.ctx.here, 'client_update_package.py'), '--manifest-only',
+          '--input', archive, '--version', release.version, '--sha256', release.sha256]
+        expected = JSON.parse(await this.ctx.command(this.ctx.python(), args, { persistent: true }).done).manifest_sha256
+      }
+      if (!/^[a-f0-9]{64}$/.test(expected)) return false
+      const target = await verifyPackage(stage, release.version, expected)
+      if (target.trust.repository !== trust.repository || target.trust.public_key.trim() !== trust.public_key.trim()) return false
+      this.envelope = record.envelope
+      this.release = release
+      this.installed = { path: stage, version: release.version, executable: join(stage, EXECUTABLE), manifestHash: expected }
+      this.set({ phase: 'ready', version, availableVersion: release.version, error: '', updateKind: delta ? 'delta' : 'full',
+        hint: '已恢复上次下载并验证的新版本，可以继续安装。' })
+      return true
+    } catch { return false } finally { this.running = false }
+  }
   async check() { return this.guarded(async () => {
     this.release = null; this.releaseSource = null
     this.set({ phase: 'checking', error: '', source: null, sourceLabel: '', availableVersion: '', fallback: false, updateKind: '', downloadBytes: 0 })
@@ -143,7 +187,9 @@ export class ClientUpdater {
         const found = await request(feed, source, 65536, async chunk => chunks.push(chunk), this.fetcher, this.abort.signal,
           { ...this.timeouts, totalMs: this.timeouts?.totalMs ?? 20000 })
         if (!found) continue
-        const release = signedRelease(JSON.parse(Buffer.concat(chunks).toString('utf8')), trust, version)
+        const envelope = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        const release = signedRelease(envelope, trust, version)
+        this.envelope = envelope
         this.release = release; this.releaseSource = source.id
         const delta = release.deltas?.find(part => part.from_version === version && part.bytes < release.bytes)
         this.set({ phase: release.newer ? 'available' : 'current', version, availableVersion: release.version,
@@ -201,7 +247,7 @@ export class ClientUpdater {
     }
     const file = join(root, `client-${release.version}-${randomUUID()}.zip`), pending = file + '.part'
     this.set({ phase: 'downloading', progress: 0, error: '', updateKind: delta ? 'delta' : 'full', downloadBytes: release.bytes })
-    let handle, target, pendingOwner, fileOwner, prepared = false
+    let handle, target, pendingOwner, fileOwner, prepared = false, retainArchive = false
     try {
       let downloaded = false, lastError
       for (const [attempt, source] of this.sources(this.releaseSource).entries()) {
@@ -243,7 +289,18 @@ export class ClientUpdater {
       await requireRoot()
       if (this.abort.signal.aborted) throw Error('更新已取消')
       if (!installed.executable || installed.version !== release.version || installed.path !== target || (delta && installed.kind !== 'delta')) throw new Error('更新包安装验证失败')
-      await atomicJSON(join(root, 'prepared.json'), { version: release.version, path: target, sha256: release.sha256 })
+      const { version: fromVersion } = await this.config()
+      installed.manifestHash = this.release.manifestHash ?? installed.manifest_sha256
+      if (this.release.manifestHash) {
+        const manifest = join(target, MANIFEST), metadata = await lstat(manifest)
+        if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.size > 4 * 1024 * 1024 ||
+            createHash('sha256').update(await readFile(manifest)).digest('hex') !== this.release.manifestHash)
+          throw Error('更新清单校验失败')
+      }
+      const record = { schema: 2, envelope: this.envelope, fromVersion, version: release.version, path: target, sha256: release.sha256 }
+      if (!this.release.manifestHash && !delta && installed.manifest_sha256) record.archive = basename(file)
+      await atomicJSON(join(root, 'prepared.json'), record)
+      retainArchive = Boolean(record.archive)
       this.installed = installed
       prepared = true
       this.set({ phase: 'ready', hint: '新版本已验证。点击更新后将关闭窗口并替换当前目录的程序，原有入口和快捷方式继续使用。' })
@@ -251,7 +308,7 @@ export class ClientUpdater {
     } finally {
       await handle?.close().catch(() => {})
       await removeDownload(pending, pendingOwner)
-      await removeDownload(file, fileOwner)
+      if (!retainArchive) await removeDownload(file, fileOwner)
       // Only this attempt's uniquely named, unredirected stage is disposable.
       // Earlier prepared versions and the installed application remain intact.
       if (target && !prepared) {
@@ -268,7 +325,7 @@ export class ClientUpdater {
   async launch() { return this.guarded(async () => {
     if (this.state.phase !== 'ready' || !this.installed || !this.ctx.quit) throw new Error('请先下载并验证新版本')
     await startApply({ here: this.ctx.here, userData: this.ctx.userData, source: this.installed.path,
-      version: this.installed.version, quit: () => this.ctx.quit() })
+      version: this.installed.version, manifestHash: this.installed.manifestHash, quit: () => this.ctx.quit() })
     this.set({ phase: 'restarting', hint: '正在关闭窗口并更新原目录；完成后会自动重新打开。' })
     return true
   }) }

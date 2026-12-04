@@ -26,6 +26,8 @@ async function fixture(run) {
 }
 test('in-place replacement keeps the exact entry, unrelated root files and previous program components',async()=>fixture(async({target,source,helper})=>{
   await writeFile(join(target,'my-account.zip'),'user-backup')
+  await mkdir(join(target,'.game-clients/sp/bilibili'),{recursive:true})
+  await writeFile(join(target,'.game-clients/sp/bilibili/cache.bin'),'preserved-short-game-cache')
   await writeFile(join(target,'resources/app/stale.js'),'old-owned-file')
   const plan=await makePlan(target,source,helper,'0.7.2')
   const result=await apply(plan,{beforeReplace:async name=>{
@@ -37,6 +39,7 @@ test('in-place replacement keeps the exact entry, unrelated root files and previ
   assert.equal(result.executable,join(await realpath(target),EXECUTABLE))
   assert.equal((await product(target)).version,'0.7.2')
   assert.equal(await readFile(join(target,'my-account.zip'),'utf8'),'user-backup')
+  assert.equal(await readFile(join(target,'.game-clients/sp/bilibili/cache.bin'),'utf8'),'preserved-short-game-cache')
   assert.equal(await readFile(join(result.backup,EXECUTABLE),'utf8'),'host-0.7.1')
   assert.equal(await readFile(join(result.backup,'resources/app/stale.js'),'utf8'),'old-owned-file')
   assert.ok(!(await readdir(join(target,'resources/app'))).includes('stale.js'))

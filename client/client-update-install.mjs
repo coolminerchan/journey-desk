@@ -129,8 +129,13 @@ export async function createManifest(root, version) {
   await atomicJSON(join(root, MANIFEST), manifest)
   return manifest
 }
-export async function verifyPackage(root, version) {
-  const info = await product(root), manifest = await readJSON(join(root, MANIFEST))
+export async function verifyPackage(root, version, expectedHash) {
+  const info = await product(root), manifestPath = join(root, MANIFEST)
+  const entry = await lstat(manifestPath)
+  if (!entry.isFile() || entry.isSymbolicLink() || entry.size > 4 * 1024 * 1024) throw Error('Invalid package inventory')
+  const bytes = await readFile(manifestPath)
+  if (expectedHash !== undefined && createHash('sha256').update(bytes).digest('hex') !== expectedHash) throw Error('Package inventory signature mismatch')
+  const manifest = JSON.parse(bytes.toString('utf8'))
   if (info.version !== version || manifest.schema !== 1 || manifest.kind !== 'client_package' || manifest.version !== version ||
       !Array.isArray(manifest.files) || manifest.files.length > 50000) throw Error('Invalid package inventory')
   const seen = new Set()
@@ -177,18 +182,18 @@ export async function validatePlan(plan, { requireSource = false } = {}) {
     throw Error('Invalid update transaction paths')
   for (const path of [plan.incoming, plan.backup]) if (await exists(path)) await canonicalDirectory(path)
 }
-export async function makePlan(target, source, helper, version, pids = []) {
+export async function makePlan(target, source, helper, version, pids = [], manifestHash) {
   target = await canonicalDirectory(target); source = await canonicalDirectory(source); helper = await canonicalDirectory(helper)
   separateDirectories([target, source, helper])
   await requireIdleInstallation(target)
-  const before = await product(target), after = await verifyPackage(source, version)
+  const before = await product(target), after = await verifyPackage(source, version, manifestHash)
   if (!sameTrust(before.trust, after.trust)) throw Error('Update publisher does not match this installation')
   const a = before.version.split('.').map(Number), b = version.split('.').map(Number)
   if (!b.some((value, i) => value > a[i] && b.slice(0,i).every((n,j) => n === a[j]))) throw Error('Update must be newer')
   const probe = join(target, '.client-write-' + randomUUID())
   const writable = await open(probe, 'wx'); await writable.close(); await rm(probe)
   const id = randomUUID().replaceAll('-', '')
-  const plan = { schema: 1, kind: 'client_update', id, target, source, helper, version, previousVersion: before.version, pids,
+  const plan = { schema: 1, kind: 'client_update', id, target, source, helper, version, previousVersion: before.version, pids, manifestHash,
     incoming: join(target, '.client-incoming-' + id), backup: join(target, '.client-backup-' + id) }
   await validatePlan(plan, { requireSource: true })
   return plan
@@ -235,7 +240,7 @@ export async function apply(plan, options = {}) {
 async function applyLocked(plan, { beforeReplace } = {}) {
   await validatePlan(plan, { requireSource: true })
   await requireIdleInstallation(plan.target)
-  const before = await product(plan.target), after = await verifyPackage(plan.source, plan.version)
+  const before = await product(plan.target), after = await verifyPackage(plan.source, plan.version, plan.manifestHash)
   if (before.version !== plan.previousVersion || !sameTrust(before.trust, after.trust)) throw Error('Installation changed since update preparation')
   await mkdir(plan.incoming); await mkdir(plan.backup)
   let journal
@@ -246,7 +251,7 @@ async function applyLocked(plan, { beforeReplace } = {}) {
       const dest = join(plan.incoming, row.path)
       await mkdir(dirname(dest), { recursive: true }); await copyFile(join(plan.source, row.path), dest)
     }
-    await verifyPackage(plan.incoming, plan.version)
+    await verifyPackage(plan.incoming, plan.version, plan.manifestHash)
     const components = [EXECUTABLE, ...[...new Set(after.manifest.files.map(row => row.path.split('/')[0]))]
       .filter(name => name !== EXECUTABLE), MANIFEST]
     journal.phase = 'applying'
@@ -279,7 +284,7 @@ async function verifyInstalled(root, version, manifest) {
   for (const row of manifest.files)
     if (await digest(join(root, row.path)) !== row.sha256) throw Error('Installed file verification failed')
 }
-export async function startApply({ here, userData, source, version, target, quit, pids = [process.pid, process.ppid] }) {
+export async function startApply({ here, userData, source, version, manifestHash, target, quit, pids = [process.pid, process.ppid] }) {
   here = await canonicalDirectory(here)
   target ??= resolve(here, '../..')
   const updates = join(await canonicalDirectory(userData), 'updates')
@@ -287,7 +292,7 @@ export async function startApply({ here, userData, source, version, target, quit
   const root = await canonicalDirectory(updates), helper = join(root, 'apply-' + randomUUID().replaceAll('-', ''))
   await mkdir(helper)
   try {
-    const plan = await makePlan(target, source, helper, version, pids)
+    const plan = await makePlan(target, source, helper, version, pids, manifestHash)
     await copyFile(process.execPath, join(helper, 'node.exe'))
     for (const name of ['client-update-apply.mjs', 'client-update-install.mjs']) await copyFile(join(here, name), join(helper, name))
     await atomicJSON(join(helper, 'plan.json'), plan)

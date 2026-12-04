@@ -16,13 +16,13 @@ def install(source, output, version, expected_hash):
     if output.exists() or output.is_symlink() or not output.parent.is_dir():
         raise ValueError('Installation requires a new directory')
     digest = hashlib.sha256()
-    with source.open('rb') as stream:
-        for chunk in iter(lambda: stream.read(1 << 20), b''):
-            digest.update(chunk)
-    if digest.hexdigest() != expected_hash:
-        raise ValueError('Release digest mismatch')
     prefix = f'Journey-Desk-{version}-Windows-x64/'
-    with ZipFile(source) as archive:
+    with source.open('rb') as package, ZipFile(package) as archive:
+        package.seek(0)
+        for chunk in iter(lambda: package.read(1 << 20), b''):
+            digest.update(chunk)
+        if digest.hexdigest() != expected_hash:
+            raise ValueError('Release digest mismatch')
         files, seen, total = [], set(), 0
         entries = archive.infolist()
         if len(entries) > 50000:
@@ -69,13 +69,36 @@ def install(source, output, version, expected_hash):
                     for chunk in iter(lambda: stream.read(1 << 20), b''):
                         sink.write(chunk)
             stage.replace(output)
-    return dict(path=str(output), executable=str(output / '游戏启动器.exe'), version=version)
+    result = dict(path=str(output), executable=str(output / '游戏启动器.exe'), version=version)
+    inventory = output / 'app-files.json'
+    if inventory.exists() and inventory.stat().st_size <= 4 << 20:
+        result['manifest_sha256'] = hashlib.sha256(inventory.read_bytes()).hexdigest()
+    return result
+
+
+def release_manifest_digest(path, version, expected):
+    if not re.fullmatch(r'[0-9]{1,5}(?:\.[0-9]{1,5}){2}', version) or not re.fullmatch(r'[0-9a-f]{64}', expected):
+        raise ValueError('Invalid release metadata')
+    with path.open('rb') as stream:
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(1 << 20), b''):
+            digest.update(chunk)
+        if digest.hexdigest() != expected:
+            raise ValueError('Release digest mismatch')
+        stream.seek(0)
+        with ZipFile(stream) as archive:
+            name = f'Journey-Desk-{version}-Windows-x64/app-files.json'
+            matches = [info for info in archive.infolist() if info.filename == name]
+            if len(matches) != 1 or matches[0].file_size > 8 << 20:
+                raise ValueError('Missing or invalid release inventory')
+            return dict(manifest_sha256=hashlib.sha256(archive.read(matches[0])).hexdigest())
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--input', required=True, type=Path)
-    parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--output', type=Path)
+    parser.add_argument('--manifest-only', action='store_true')
     parser.add_argument('--version', required=True)
     parser.add_argument('--sha256', required=True)
     parser.add_argument('--base-installation', type=Path)
@@ -84,6 +107,11 @@ if __name__ == '__main__':
     parser.add_argument('--target-manifest-sha256')
     args = parser.parse_args()
     try:
+        if args.manifest_only:
+            print(json.dumps(release_manifest_digest(args.input, args.version, args.sha256)))
+            sys.exit(0)
+        if not args.output:
+            parser.error('--output is required for installation')
         if args.base_installation:
             # Embedded Windows Python uses a fixed ._pth and does not add the
             # script directory automatically. Load only this bundled sibling.

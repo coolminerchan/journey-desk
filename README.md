@@ -34,6 +34,8 @@ Updates can be checked in Client Settings. Startup checks can be disabled there.
 
 ## Invited online playtest
 
+Administrators can download the separate [miaomiao Journey Server](https://github.com/coolminerchan/journey-server). Players only need the client and their own host-issued connection Key.
+
 Online access is by invitation to the administrator's private server. Each player imports their own privately issued connection Key; no server deployment or shared account credential is distributed here. The verified TapTap and Bilibili PC builds documented in the client guide are supported when the channel, program, resources and server compatibility profile match. Program fingerprints and signed-resource checks remain enabled.
 
 Single-player play remains included, together with its local engine, corresponding source and dependency licenses. Shared-channel scene histories without consistent account ownership are retained as raw archive evidence, rather than promoted to personal completion states.
@@ -52,5 +54,6 @@ Include the application version, Windows build, client channel, reproduction ste
 - [inori-dream/miaomiao-launcher](https://github.com/inori-dream/miaomiao-launcher) — client integration and archive utilities.
 - [BanterSR/Lolo](https://github.com/BanterSR/Lolo) — local service component and protocol identifiers.
 - [byzp/of-ps](https://github.com/byzp/of-ps) — protocol definitions and mappings.
+- [YCLiuge/OF_SF](https://github.com/YCLiuge/OF_SF) — gameplay and server behavior reference. [OF_Contracts](https://github.com/YCLiuge/OF_Contracts) provided the table-game protocol reference.
 
 We also acknowledge the authors of the bundled runtime, decoding, and interface dependencies. Their notices, licenses, and corresponding component source accompany the client package. The reference example is licensed separately.

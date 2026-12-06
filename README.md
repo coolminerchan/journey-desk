@@ -24,7 +24,9 @@ Only the client package is needed. An existing compatible client installation is
 
 Create a fresh single-player account with a starter or level 50 roster, import an existing archive, or import a connection Key supplied by your administrator. Select the existing installation when prompted.
 
-Single-player saves are separated by login UID. The selected save can receive history-only and social-only supplements. After a preview and backup, the single-player helper can grant coins, starstones, diamonds, capsule tokens, Meow Coins and ROTA shop currency, unlock supported emotes and actions, and supply missing pieces from its furniture list. Updating the launcher does not automatically reimport an older archive. See the [single-player guide](docs/single-player.md) and [1.1.6 release notes](docs/RELEASE-1.1.6.md).
+Open **喵喵修改器** (Miaomiao Modifier) from either play mode for camera routes, video recording and shared furniture sets. Use the in-app flight component setup for a supported private game copy.
+
+Single-player saves are separated by login UID. The selected save can receive history-only and social-only supplements. After a preview and backup, the single-player helper can grant coins, starstones, diamonds, capsule tokens, Meow Coins and ROTA shop currency, unlock supported emotes and actions, and supply missing pieces from its furniture list. Updating the launcher does not automatically reimport an older archive. See the [single-player guide](docs/single-player.md) and [1.1.7 release notes](docs/RELEASE-1.1.7.md).
 
 Saved-home archives can be added to a local save's collection and visited using their owner UID. This keeps the player's own home unchanged.
 

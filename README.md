@@ -1,11 +1,5 @@
-# 当服务器即将熄灭，愿这片小小世界永远留在你的硬盘里
-“空间要关服了。”
-
-“嗯，我知道。”
-
-“那还能玩吗？”
-
-“能。我把它带回家了。”
+# 服务器已经熄灯，愿这片小小世界，仍在你硬盘里亮着。
+官方关掉的是一个服务器，不是这片空间。服务器熄灯了，我们就自己接了一盏。灯不大，够照见彼此就行。
 
 # miaomiao Journey
 
@@ -55,7 +49,7 @@ Single-player play remains included, together with its local engine, correspondi
 Include the application version, Windows build, client channel, reproduction steps, and error text. Keep archives, connection Keys, and raw recordings private.
 
 ## Credits
-十分感谢**雪蓉水儿**、**来块薄荷塘**对本项目的测试！
+十分感谢**雪蓉水儿**、**来块薄荷塘**、**纳斯卡NASIKA**、**甜栗栗☃**对本项目的测试！
 
 - [inori-dream/miaomiao-launcher](https://github.com/inori-dream/miaomiao-launcher) — client integration and archive utilities.
 - [BanterSR/Lolo](https://github.com/BanterSR/Lolo) — local service component and protocol identifiers.

@@ -3,7 +3,7 @@
 (() => {
   const bridge = window.chrome.webview;
   let pixels, video, inFlight = false, last = -1000;
-  let anchor, offset, lastSeek = -5000, audible = false;
+  let anchor, offset, lastSeek = -5000, volume = 0;
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', {alpha:false, willReadFrequently:true});
   const send = msg => bridge.postMessage(msg);
@@ -11,10 +11,11 @@
   bridge.addEventListener('message', e => {
     if (pixels && Number.isFinite(e.data?.clock)) { offset=e.data.clock; anchor=performance.now(); }
     if (e.data === 'ready') inFlight = false;
-    if (e.data === 'audio' || e.data === 'mute') audible = e.data === 'audio';
+    if (Number.isFinite(e.data?.volume) && e.data.volume >= 0 && e.data.volume <= 1) volume = e.data.volume;
   });
   bridge.addEventListener('sharedbufferreceived', e => {
     pixels = new Uint8Array(e.getBuffer());
+    const live = e.additionalData.live === true;
     offset = e.additionalData.offset;
     anchor = performance.now();
     const tick = () => {
@@ -25,12 +26,13 @@
       const now = performance.now();
       const target = offset + (now-anchor)/1000;
       const d = current.duration;
-      if (current.ended || Number.isFinite(d) && d>0 && target>=d) {
+      if (current.ended || !live && Number.isFinite(d) && d>0 && target>=d) {
         pixels=null; send({kind:'ended'}); return;
       }
-      current.muted = !audible;
+      current.muted = volume === 0;
+      if (current.volume !== volume) current.volume = volume;
       const delta = target-current.currentTime;
-      if (!current.seeking && Number.isFinite(d) && target<d-.3) {
+      if (!live && !current.seeking && Number.isFinite(d) && target<d-.3) {
         if (Math.abs(delta)>.65 && now-lastSeek>1800) {
           current.currentTime=target; lastSeek=now;
         } else current.playbackRate = Math.abs(delta)>.13 ? Math.max(.96,Math.min(1.04,1+delta*.08)) : 1;

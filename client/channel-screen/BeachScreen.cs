@@ -21,7 +21,7 @@ using Object = UnityEngine.Object;
 
 namespace Miaomiao.Beach;
 
-[BepInPlugin("miaomiao.beach.screen", "喵喵沙滩大屏", "0.3.0")]
+[BepInPlugin("miaomiao.beach.screen", "喵喵沙滩大屏", "0.4.0")]
 public sealed class BeachPlugin : BasePlugin {
     public override void Load() => AddComponent<BeachScreen>();
 }
@@ -33,12 +33,18 @@ public sealed class View {
     public ulong Revision {get;set;}
     public ulong Playback {get;set;}
     public string BV {get;set;}
+    public string LiveRoom {get;set;}
     public int Part {get;set;}
+    public ScreenVideo[] Queue {get;set;}
     public long Now {get;set;}
     public long Started {get;set;}
     public int Yaw {get;set;}
     public float[] Position {get;set;}
     public string Error {get;set;}
+}
+public sealed class ScreenVideo {
+    public string BV {get;set;}
+    public int Part {get;set;}
 }
 public sealed class BeachScreen : MonoBehaviour {
     public BeachScreen(IntPtr p):base(p){}
@@ -52,6 +58,7 @@ public sealed class BeachScreen : MonoBehaviour {
     float lastPair=-20, lastContact;
     static string Base64Url(byte[] bytes)=>Convert.ToBase64String(bytes).TrimEnd('=').Replace('+','-').Replace('/','_');
     public void Start(){
+        volume=PlayerPrefs.GetFloat("miaomiao.screen.volume",.5f);
         var root=System.Environment.GetEnvironmentVariable("MIAOMIAO_BEACH_DISPATCH");
         if(Uri.TryCreate(root,UriKind.Absolute,out var address) && string.IsNullOrEmpty(address.UserInfo) &&
            (address.Scheme=="https" || address.Scheme=="http"&&address.IsLoopback))
@@ -70,6 +77,7 @@ public sealed class BeachScreen : MonoBehaviour {
     float next, requestUntil, nextMesh, lastSend;
     string pending;
     bool open, audible;
+    float volume;
     CursorLockMode previousLock;
     bool previousCursor;
     string field="", status="", key="";
@@ -83,8 +91,26 @@ public sealed class BeachScreen : MonoBehaviour {
     Quaternion originalAngle;
     readonly string helper=Path.Combine(Paths.PluginPath,"MiaomiaoBeach","BeachPlayer.exe");
     static readonly Regex bvPattern=new(@"^BV[0-9A-Za-z]{10}$");
+    static readonly Regex roomPattern=new(@"\A[1-9][0-9]{0,11}\z");
+    bool liveTab, showQueue;
+    string partNumber="1", partsFor="", partsHint="";
+    string[] partTitles=Array.Empty<string>();
+    int partPage, queuePage, lookupGeneration;
+    bool loadingParts;
+    int directoryActive;
+    readonly ConcurrentQueue<(int generation,string[] titles,string hint)> partResults=new();
+    readonly ConcurrentQueue<(ulong room,ulong playback,int nextPart)> completedVideos=new();
+    bool HasMedia => !string.IsNullOrEmpty(view?.BV) || !string.IsNullOrEmpty(view?.LiveRoom);
+    void ClearParts(){
+        lookupGeneration++;loadingParts=false;partPage=0;partTitles=Array.Empty<string>();partsFor="";partsHint="";
+    }
     void Menu(bool value){
         if(value==open)return;
+        if(value && field.Length==0 && HasMedia){
+            liveTab=!string.IsNullOrEmpty(view.LiveRoom);
+            field=liveTab?view.LiveRoom:view.BV;
+            partNumber=liveTab?"1":view.Part.ToString(CultureInfo.InvariantCulture);
+        }
         if(value){previousLock=Cursor.lockState;previousCursor=Cursor.visible;Cursor.lockState=CursorLockMode.None;Cursor.visible=true;}
         else{Cursor.lockState=previousLock;Cursor.visible=previousCursor;}
         open=value;
@@ -92,6 +118,11 @@ public sealed class BeachScreen : MonoBehaviour {
     public void Update(){
         int active=SceneManager.GetActiveScene().handle;
         if(active!=scene){scene=active;ResetRoom();}
+        while(partResults.TryDequeue(out var list)){
+            if(list.generation!=lookupGeneration)continue;
+            partTitles=list.titles;partsHint=list.hint;loadingParts=false;
+            if(partTitles.Length>0&&int.TryParse(partNumber,out var chosen))partPage=Math.Min((partTitles.Length-1)/4,Math.Max(0,chosen-1)/4);
+        }
         while(replies.TryDequeue(out var reply)){
             if(reply.id!=requestId)continue;
             requestUntil=0;
@@ -119,6 +150,9 @@ public sealed class BeachScreen : MonoBehaviour {
                 Apply(v,reply.stamp);
             }catch(Exception e){status=e.Message;}
         }
+        if(pending==null && requestUntil<=Time.realtimeSinceStartup && Time.realtimeSinceStartup-lastSend>=.24f &&
+           completedVideos.TryDequeue(out var finished) && view?.Room==finished.room && view.Playback==finished.playback)
+            Send("ended "+finished.room+" "+finished.playback+(finished.nextPart>0?" "+finished.nextPart:""));
         if(view!=null && Input.GetKeyDown(KeyCode.F8))Menu(!open);
         if(open&&Input.GetKeyDown(KeyCode.Escape))Menu(false);
         if(!open && screen && Input.GetMouseButtonDown(0) && Camera.main) {
@@ -133,7 +167,12 @@ public sealed class BeachScreen : MonoBehaviour {
         while(messages.TryDequeue(out string msg)){
             if(msg=="end:"+serial && view!=null){
                 KeepBlankUntilNextSelection();
-                Send("ended "+view.Room+" "+view.Playback);
+                if(!string.IsNullOrEmpty(view.BV)){
+                    if(view.Queue?.Length>0)completedVideos.Enqueue((view.Room,view.Playback,0));
+                    else if(partsFor==view.BV && partTitles.Length>0)
+                        completedVideos.Enqueue((view.Room,view.Playback,view.Part<partTitles.Length?view.Part+1:0));
+                    else _=FindNextPart(view);
+                }
             }
             if(msg.StartsWith("error:"+serial+":")){
                 status=msg.Substring(("error:"+serial+":").Length);
@@ -189,8 +228,9 @@ public sealed class BeachScreen : MonoBehaviour {
     void Apply(View v,long stamp){
         if(v.Room==0 || (v.Scene!=9999 && v.Scene!=1000)){if(view!=null)ResetRoom();status=v.Error;return;}
         if(view!=null&&view.Room!=v.Room){ResetRoom();}
+        bool wasIdle=view!=null&&!HasMedia;
         view=v;
-        if(string.IsNullOrEmpty(v.Error)&&string.IsNullOrEmpty(v.BV))status="点击屏幕或按 F8 点播";
+        if(string.IsNullOrEmpty(v.Error)&&!HasMedia&&!wasIdle)status="点击屏幕或按 F8 点播";
         if(!string.IsNullOrEmpty(v.Error))status=v.Error;
         if(!screen&&Time.realtimeSinceStartup>=nextMesh){
             nextMesh=Time.realtimeSinceStartup+3;
@@ -201,9 +241,9 @@ public sealed class BeachScreen : MonoBehaviour {
             var a=v.Position;
             screen.transform.SetPositionAndRotation(new Vector3(a[0],a[1],a[2]),Quaternion.Euler(0,v.Yaw,0));
         }else if(!fixedStage)screen.transform.SetPositionAndRotation(origin,originalAngle);
-        var current=string.IsNullOrEmpty(v.BV)?"":v.Room+"/"+v.Playback;
+        var current=HasMedia?v.Room+"/"+v.Playback:"";
         if(key!=current){StopPlayer();key=current;if(key!="")StartPlayer(v,stamp);}
-        else if(child!=null && key!="")WriteControl("clock "+ChannelTime(v,stamp).ToString(CultureInfo.InvariantCulture));
+        else if(child!=null && !string.IsNullOrEmpty(v.BV))WriteControl("clock "+ChannelTime(v,stamp).ToString(CultureInfo.InvariantCulture));
     }
     void MakeScreen(){
         if(view.Scene==1000){BindStageScreen();return;}
@@ -275,9 +315,10 @@ public sealed class BeachScreen : MonoBehaviour {
         if(surface.HasProperty("_MainTex"))surface.SetTexture("_MainTex",tex);
     }
     void StartPlayer(View v,long stamp){
-        if(!bvPattern.IsMatch(v.BV)||!File.Exists(helper)){status="缺少播放组件或视频编号无效";return;}
+        bool live=!string.IsNullOrEmpty(v.LiveRoom);
+        if(!(live?roomPattern.IsMatch(v.LiveRoom):bvPattern.IsMatch(v.BV??""))||!File.Exists(helper)){status="缺少播放组件或视频编号无效";return;}
         var start=new ProcessStartInfo(helper){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardInput=true,WorkingDirectory=Path.GetDirectoryName(helper)};
-        start.ArgumentList.Add(v.BV);start.ArgumentList.Add(v.Part.ToString(CultureInfo.InvariantCulture));
+        start.ArgumentList.Add(live?"live:"+v.LiveRoom:v.BV);start.ArgumentList.Add(live?"1":v.Part.ToString(CultureInfo.InvariantCulture));
         start.ArgumentList.Add(ChannelTime(v,stamp).ToString(CultureInfo.InvariantCulture));
         try{
             var name="MiaomiaoPlaza_"+Guid.NewGuid().ToString("N");
@@ -326,7 +367,7 @@ public sealed class BeachScreen : MonoBehaviour {
         qaFrames++;
 #endif
     }
-    void Audio()=>WriteControl(audible?"audio":"mute");
+    void Audio()=>WriteControl("volume "+(audible?volume:0).ToString(CultureInfo.InvariantCulture));
     void WriteControl(string command){try{if(child!=null&&!child.HasExited){child.StandardInput.WriteLine(command);child.StandardInput.Flush();}}catch(IOException){}}
     void KeepBlankUntilNextSelection(){
         var selection=key;
@@ -341,7 +382,7 @@ public sealed class BeachScreen : MonoBehaviour {
         SetTexture(Texture2D.blackTexture);
     }
     void ResetRoom(){
-        Menu(false);++requestId;requestUntil=0;pending=null;StopPlayer();view=null;nextMesh=0;
+        Menu(false);ClearParts();field="";partNumber="1";liveTab=false;showQueue=false;queuePage=0;++requestId;requestUntil=0;pending=null;StopPlayer();view=null;nextMesh=0;
         if(fixedStage){
             for(int i=0;i<stageFaces.Length;i++){
                 if(stageFaces[i] && stageFaces[i].sharedMaterial==surface)stageFaces[i].sharedMaterial=stageMaterials[i];
@@ -356,26 +397,134 @@ public sealed class BeachScreen : MonoBehaviour {
     void Act(string verb,string args=""){
         if(view!=null)Send(verb+" "+view.Room+" "+view.Revision+args);
     }
-    void SelectVideo(){
-        var id=field.Trim();int part=1;
-        if(!bvPattern.IsMatch(id)){
-            if(!Uri.TryCreate(id,UriKind.Absolute,out var u)||u.Scheme!="https"||(u.Host!="www.bilibili.com"&&u.Host!="bilibili.com")){status="请输入 BV 号或 B 站视频完整链接";return;}
-            var bits=u.AbsolutePath.Trim('/').Split('/');if(bits.Length!=2||bits[0]!="video"||!bvPattern.IsMatch(bits[1])){status="视频链接格式无效";return;}id=bits[1];
-            foreach(var item in u.Query.TrimStart('?').Split('&'))if(item.StartsWith("p=")&&(!int.TryParse(item.Substring(2),out part)||part<1||part>1000)){status="分P编号无效";return;}
+    static bool ParseVideo(string input,out string id,out int part){
+        id=input.Trim();part=1;
+        if(bvPattern.IsMatch(id))return true;
+        if(!Uri.TryCreate(id,UriKind.Absolute,out var u)||u.Scheme!="https"||!u.IsDefaultPort||u.UserInfo!=""||(u.Host!="www.bilibili.com"&&u.Host!="bilibili.com"))return false;
+        var bits=u.AbsolutePath.TrimEnd('/').Split('/');
+        if(bits.Length!=3||bits[1]!="video"||!bvPattern.IsMatch(bits[2]))return false;
+        bool found=false;
+        foreach(var kv in u.Query.TrimStart('?').Split('&')){
+            if(!kv.StartsWith("p=",StringComparison.Ordinal))continue;
+            if(found || !int.TryParse(kv.Substring(2),NumberStyles.None,CultureInfo.InvariantCulture,out part)||part<1||part>1000)return false;
+            found=true;
         }
-        Act("play"," "+id+" "+part);
+        id=bits[2];return true;
+    }
+    static bool ParseRoom(string input,out string room){
+        room=input.Trim();if(roomPattern.IsMatch(room))return true;
+        if(!Uri.TryCreate(room,UriKind.Absolute,out var u)||u.Scheme!="https"||!u.IsDefaultPort||u.Host!="live.bilibili.com"||u.UserInfo!="")return false;
+        room=u.AbsolutePath;if(room.Length<2)return false;room=room.Substring(1).TrimEnd('/');return roomPattern.IsMatch(room);
+    }
+    async Task<string[]> ReadTitles(string bv){
+        try{
+            var start=new ProcessStartInfo(helper){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,StandardOutputEncoding=Encoding.UTF8,WorkingDirectory=Path.GetDirectoryName(helper)};
+            start.ArgumentList.Add("--parts");start.ArgumentList.Add(bv);
+            using var process=Process.Start(start);
+            using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(22));
+            var output=process.StandardOutput.ReadToEndAsync();
+            try{await process.WaitForExitAsync(limit.Token).ConfigureAwait(false);}
+            finally{if(!process.HasExited)try{process.Kill();}catch(InvalidOperationException){}}
+            var parsed=JsonSerializer.Deserialize<string[]>(await output.ConfigureAwait(false));
+            if(parsed==null||parsed.Length==0||parsed.Length>1000)throw new InvalidDataException();
+            for(int i=0;i<parsed.Length;i++)parsed[i]=(parsed[i]??"").Replace('<','〈').Replace('>','〉');
+            return parsed;
+        }catch(Exception){return Array.Empty<string>();}
+    }
+    async Task LoadTitles(string bv,int generation){
+        if(Interlocked.Exchange(ref directoryActive,1)!=0){
+            partResults.Enqueue((generation,Array.Empty<string>(),"正在结束上一次读取，请稍后再试"));return;
+        }
+        var titles=await ReadTitles(bv);
+        Interlocked.Exchange(ref directoryActive,0);
+        partResults.Enqueue((generation,titles,titles.Length>0?"共 "+titles.Length+" P · 选择后点「点播」":"暂时读不到分 P 标题，可直接输入 P 号点播"));
+    }
+    async Task FindNextPart(View selection){
+        var titles=await ReadTitles(selection.BV);
+        completedVideos.Enqueue((selection.Room,selection.Playback,selection.Part<titles.Length?selection.Part+1:0));
+    }
+    void SelectVideo(bool enqueue=false){
+        if(liveTab){
+            if(ParseRoom(field,out var room))Act("live"," "+room);else status="请输入直播间号或完整直播间链接";
+            return;
+        }
+        if(!ParseVideo(field,out var id,out _)){status="请输入 BV 号或 B 站视频完整链接";return;}
+        if(!int.TryParse(partNumber,NumberStyles.None,CultureInfo.InvariantCulture,out int part)||part<1||part>1000||
+           partsFor==id&&partTitles.Length>0&&part>partTitles.Length){status="分 P 编号超出范围";return;}
+        Act(enqueue?"enqueue":"play"," "+id+" "+part);
+    }
+    void SetTab(bool live){
+        if(liveTab==live)return;
+        liveTab=live;ClearParts();field=live?(view?.LiveRoom??""):(view?.BV??"");
+        partNumber=(!live && !string.IsNullOrEmpty(view?.BV)?view.Part:1).ToString(CultureInfo.InvariantCulture);
     }
     public void OnGUI(){
         if(!open)return;
-        GUI.Box(new Rect(18,90,414,210),view?.Scene==1000?"罗塔大舞台 · 固定大屏":"花园广场 · 频道大屏");
-        GUI.Label(new Rect(32,121,385,24),view==null?"等待公共频道":(string.IsNullOrEmpty(view.BV)?(string.IsNullOrWhiteSpace(field)?"空闲 · 输入 BV 号或视频链接":"尚未点播 · 点击「点播」开始"):view.BV+"  第 "+view.Part+" P"));
-        field=GUI.TextField(new Rect(32,150,375,29),field,240);
-        if(GUI.Button(new Rect(32,186,80,30),"点播"))SelectVideo();
-        if(GUI.Button(new Rect(118,186,80,30),"停播"))Act("stop");
-        if(view?.Scene==9999 && GUI.Button(new Rect(204,186,98,30),"搬到面前")&&Camera.main)Act("move"," "+((int)Camera.main.transform.eulerAngles.y%360+360)%360);
-        if(GUI.Button(new Rect(307,186,100,30),audible?"本机静音":"开启声音")){audible=!audible;Audio();}
-        GUI.Label(new Rect(32,225,375,30),status);
-        if(GUI.Button(new Rect(307,258,100,28),"关闭 · F8"))Menu(false);
+        bool list=!showQueue&&!liveTab&&partTitles.Length>0;
+        int queued=view?.Queue?.Length??0;
+        bool expanded=list||showQueue;
+        int bottom=expanded?504:351;
+        GUI.Box(new Rect(18,78,414,bottom+10),view?.Scene==1000?"罗塔大舞台 · 固定大屏":"花园广场 · 频道大屏");
+        var current=!HasMedia?"频道空闲":(!string.IsNullOrEmpty(view.LiveRoom)?"直播间 "+view.LiveRoom:view.BV+" · P"+view.Part);
+        GUI.Label(new Rect(32,104,375,26),current);
+        if(GUI.Toggle(new Rect(32,133,114,25),!liveTab,"视频分 P"))SetTab(false);
+        if(GUI.Toggle(new Rect(156,133,112,25),liveTab,"B 站直播"))SetTab(true);
+        if(GUI.Button(new Rect(307,133,100,25),showQueue?"收起队列":"队列 ("+queued+")"))showQueue=!showQueue;
+        GUI.Label(new Rect(32,160,375,22),liveTab?"直播间号或 live.bilibili.com 链接":"BV 号或视频链接");
+        string typed=GUI.TextField(new Rect(32,185,375,28),field,240);
+        if(typed!=field){
+            field=typed;ClearParts();
+            if(!liveTab)partNumber=ParseVideo(typed,out _,out var p)?p.ToString(CultureInfo.InvariantCulture):"1";
+        }
+        if(!liveTab){
+            GUI.Label(new Rect(32,221,55,24),"分 P");
+            partNumber=GUI.TextField(new Rect(88,217,62,27),partNumber,4);
+            if(GUI.Button(new Rect(164,217,120,28),loadingParts?"读取中…":"读取分 P 列表")&&!loadingParts){
+                if(ParseVideo(field,out var bv,out _)){ClearParts();loadingParts=true;partsFor=bv;_=LoadTitles(bv,lookupGeneration);}
+                else partsHint="请先输入有效的 BV 号或视频链接";
+            }
+        }else if(!string.IsNullOrEmpty(view?.LiveRoom)&&roomPattern.IsMatch(view.LiveRoom)&&GUI.Button(new Rect(32,217,155,28),"打开官方直播间"))
+            Application.OpenURL("https://live.bilibili.com/"+view.LiveRoom);
+        if(GUI.Button(new Rect(32,251,80,30),liveTab?"看直播":"点播"))SelectVideo();
+        if(GUI.Button(new Rect(118,251,80,30),"停播"))Act("stop");
+        if(view?.Scene==9999&&GUI.Button(new Rect(204,251,98,30),"搬到面前")&&Camera.main)Act("move"," "+((int)Camera.main.transform.eulerAngles.y%360+360)%360);
+        if(GUI.Button(new Rect(307,251,100,30),audible?"本机静音":"开启声音")){audible=!audible;Audio();}
+        GUI.Label(new Rect(32,284,375,26),status);
+        if(!liveTab)GUI.Label(new Rect(32,310,375,24),partsHint);
+        if(list){
+            for(int i=0;i<4;i++){
+                int ix=partPage*4+i;if(ix>=partTitles.Length)break;
+                if(GUI.Button(new Rect(32,334+i*25,375,24),"P"+(ix+1)+"  "+partTitles[ix]))partNumber=(ix+1).ToString(CultureInfo.InvariantCulture);
+            }
+            if(GUI.Button(new Rect(32,438,70,26),"上一页"))partPage=Math.Max(0,partPage-1);
+            GUI.Label(new Rect(110,440,78,24),(partPage+1)+" / "+((partTitles.Length+3)/4));
+            if(GUI.Button(new Rect(191,438,70,26),"下一页"))partPage=Math.Min((partTitles.Length-1)/4,partPage+1);
+        }
+        if(showQueue){
+            queuePage=Math.Clamp(queuePage,0,Math.Max(0,(queued-1)/4));
+            for(int i=0;i<4 && queuePage*4+i<queued;i++){
+                int index=queuePage*4+i;
+                var queuedVideo=view.Queue[index];
+                GUI.Label(new Rect(32,334+i*25,375,24),(index+1)+". "+queuedVideo.BV+" · P"+queuedVideo.Part);
+            }
+            if(queued>4){
+                if(GUI.Button(new Rect(32,438,70,26),"上一页"))queuePage=Math.Max(0,queuePage-1);
+                GUI.Label(new Rect(110,440,78,24),(queuePage+1)+" / "+((queued+3)/4));
+                if(GUI.Button(new Rect(191,438,70,26),"下一页"))queuePage=Math.Min((queued-1)/4,queuePage+1);
+            }
+        }
+        int footer=expanded?476:334;
+        if(!liveTab&&GUI.Button(new Rect(32,footer,106,27),"加入队列"))SelectVideo(true);
+        if(queued>0&&GUI.Button(new Rect(147,footer,111,27),"下一条 ("+queued+")"))Act("next");
+        GUI.Label(new Rect(32,footer+32,375,22),queued>0?"队首 "+view.Queue[0].BV+" · P"+view.Queue[0].Part:"队列空闲");
+        int controls=footer+59;
+        GUI.Label(new Rect(147,controls,50,24),"音量");
+        float nextVolume=GUI.HorizontalSlider(new Rect(194,controls+4,101,20),volume,0f,1f);
+        if(Math.Abs(nextVolume-volume)>.001f){volume=nextVolume;PlayerPrefs.SetFloat("miaomiao.screen.volume",volume);Audio();}
+        if(HasMedia&&GUI.Button(new Rect(32,controls,106,27),"本机重连")){
+            StopPlayer();key="";status="正在重连频道大屏";Send("read");
+        }
+        if(GUI.Button(new Rect(307,controls,100,27),"关闭 · F8"))Menu(false);
     }
 #if SCREEN_QA
     double qaMedia; int qaUpdates,qaFrames,qaSrcW,qaSrcH,qaSends,qaReplies; float qaNext;
@@ -398,7 +547,7 @@ public sealed class BeachScreen : MonoBehaviour {
         var dir=System.Environment.GetEnvironmentVariable("MIAOMIAO_BEACH_QA");
         if(string.IsNullOrEmpty(dir)||!Directory.Exists(dir))return;
         var path=Path.Combine(dir,"state.json");var pos=screen?screen.transform.position:Vector3.zero;
-        var state=new{at=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),scene=SceneManager.GetActiveScene().name,room=view?.Room,revision=view?.Revision,play=view?.Playback,bv=view?.BV,screen=(bool)screen,x=pos.x,y=pos.y,z=pos.z,updates=qaUpdates,produced=seen,frames=qaFrames,width=targetW,height=targetH,sourceWidth=qaSrcW,sourceHeight=qaSrcH,media=qaMedia,applied=surface&&image&&surface.mainTexture==image,black=surface&&surface.mainTexture==Texture2D.blackTexture,actor=players?.MainPlayerID,sends=qaSends,replies=qaReplies,status};
+        var state=new{at=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),scene=SceneManager.GetActiveScene().name,room=view?.Room,revision=view?.Revision,play=view?.Playback,bv=view?.BV,live=view?.LiveRoom,part=view?.Part,partCount=partTitles.Length,chosen=partNumber,screen=(bool)screen,x=pos.x,y=pos.y,z=pos.z,updates=qaUpdates,produced=seen,frames=qaFrames,width=targetW,height=targetH,sourceWidth=qaSrcW,sourceHeight=qaSrcH,media=qaMedia,applied=surface&&image&&surface.mainTexture==image,black=surface&&surface.mainTexture==Texture2D.blackTexture,actor=players?.MainPlayerID,sends=qaSends,replies=qaReplies,status};
         File.WriteAllText(path+".tmp",JsonSerializer.Serialize(state));File.Move(path+".tmp",path,true);
         var cmd=Path.Combine(dir,"action.txt");if(view==null||Time.realtimeSinceStartup<requestUntil||!File.Exists(cmd))return;
         string op=File.ReadAllText(cmd).Trim();File.Delete(cmd);
@@ -411,6 +560,9 @@ public sealed class BeachScreen : MonoBehaviour {
         }
         if(op=="stage" || op=="plaza"){Inutan.IScenesManagerSystem.SwitchSceneCommon(op=="stage"?1000:9999,Vector3.zero,Vector3.zero);return;}
         if(op.StartsWith("chat ")){Inutan.INetworkHelper.ReqSendChatMsg(eChatChannelType.Current,players.MainPlayerID,op.Substring(5),0,0,null);return;}
+        if(op=="parts"){SetTab(false);field="BV1CAxaeHEeH";ClearParts();loadingParts=true;partsFor=field;_=LoadTitles(field,lookupGeneration);return;}
+        if(op=="choose-second"&&partTitles.Length>=2){partNumber="2";SelectVideo();return;}
+        if(op=="complete"&&!string.IsNullOrEmpty(view.BV)){messages.Enqueue("end:"+serial);return;}
         if(op=="play"){field="BV1B7411m7LV";SelectVideo();}else if(op=="move")Act("move"," 90");else if(op=="stop")Act("stop");else if(op=="frame")qaFrameView=true;
     }
 #endif

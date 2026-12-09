@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Reflection;
@@ -21,7 +22,8 @@ internal sealed class ScreenPlayer : Form
     readonly Stopwatch age = Stopwatch.StartNew();
     readonly Timer watchdog = new Timer { Interval=1000 };
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength=2048 };
-    readonly string bv;
+    readonly string mediaId;
+    readonly bool live;
     readonly int part, offsetMs;
     readonly MemoryMappedFile map;
     readonly System.Threading.Mutex frameLock;
@@ -29,7 +31,8 @@ internal sealed class ScreenPlayer : Form
     CoreWebView2SharedBuffer shared;
     long lastFrame;
     int sequence;
-    bool closing, audible;
+    bool closing;
+    double volume;
     string profile;
     sealed class Frame {
         public string kind {get;set;}
@@ -43,12 +46,15 @@ internal sealed class ScreenPlayer : Form
     [DllImport("msvcrt.dll",CallingConvention=CallingConvention.Cdecl)]
     static extern IntPtr memcpy(IntPtr dst,IntPtr src,UIntPtr size);
     protected override bool ShowWithoutActivation { get { return true; } }
-    static bool Official(string address) {
+    bool Official(string address) {
         Uri u;
-        return Uri.TryCreate(address,UriKind.Absolute,out u) && u.Scheme=="https" && u.Host=="player.bilibili.com" && u.IsDefaultPort && u.AbsolutePath=="/player.html" && u.UserInfo.Length==0;
+        return Uri.TryCreate(address,UriKind.Absolute,out u) && u.Scheme=="https" && u.IsDefaultPort && u.UserInfo.Length==0 &&
+            (live ? u.Host=="www.bilibili.com" && u.AbsolutePath=="/blackboard/live/live-activity-player.html"
+                  : u.Host=="player.bilibili.com" && u.AbsolutePath=="/player.html");
     }
     ScreenPlayer(string id,int p,int offset,string name) {
-        bv=id;part=p;offsetMs=offset;
+        live=id.StartsWith("live:",StringComparison.Ordinal);
+        mediaId=live?id.Substring(5):id;part=p;offsetMs=offset;
         map=MemoryMappedFile.OpenExisting(name,MemoryMappedFileRights.ReadWrite);
         view=map.CreateViewAccessor(0,Capacity+64,MemoryMappedFileAccess.ReadWrite);
         frameLock=System.Threading.Mutex.OpenExisting(name+".lock");
@@ -57,7 +63,7 @@ internal sealed class ScreenPlayer : Form
         ClientSize=new Size(1280,720);web.Dock=DockStyle.Fill;Controls.Add(web);
         Shown+=async (s,e)=>{try{await OpenPlayer();}catch(Exception ex){Fail(ex.Message);}};
         FormClosing+=(s,e)=>{closing=true;watchdog.Stop();};
-        watchdog.Tick+=(s,e)=>{if(age.ElapsedMilliseconds-lastFrame>45000)Fail("没有收到可播放画面，请检查 B 站连接或视频的站外播放权限");};
+        watchdog.Tick+=(s,e)=>{if(age.ElapsedMilliseconds-lastFrame>45000)Fail(live?"直播间暂无画面，请确认开播状态和站外播放权限":"没有收到可播放画面，请检查 B 站连接或视频的站外播放权限");};
     }
     async Task OpenPlayer() {
         profile=Path.Combine(Path.GetTempPath(),"MiaomiaoBeachPlayer",Guid.NewGuid().ToString("N"));
@@ -82,24 +88,26 @@ internal sealed class ScreenPlayer : Form
                 if(closing || !Official(core.Source))return;
                 if(shared!=null)shared.Dispose();
                 shared=env.CreateSharedBuffer(Capacity);
-                core.PostSharedBufferToScript(shared,CoreWebView2SharedBufferAccess.ReadWrite,json.Serialize(new {offset=(offsetMs+age.ElapsedMilliseconds)/1000.0}));
-                core.PostWebMessageAsString(audible?"audio":"mute");
+                core.PostSharedBufferToScript(shared,CoreWebView2SharedBufferAccess.ReadWrite,json.Serialize(new {live,offset=(offsetMs+age.ElapsedMilliseconds)/1000.0}));
+                core.PostWebMessageAsJson(json.Serialize(new {volume}));
             }catch(Exception ex){Fail(ex.Message);}
         };
         core.IsMuted=true;watchdog.Start();
-        core.Navigate("https://player.bilibili.com/player.html?bvid="+bv+"&p="+part+"&autoplay=1&muted=1&danmaku=0&t="+((offsetMs+age.ElapsedMilliseconds)/1000));
+        core.Navigate(live ? "https://www.bilibili.com/blackboard/live/live-activity-player.html?cid="+mediaId+"&danmaku=0&sendpanel=0&entrance=0&recommend=0"
+                           : "https://player.bilibili.com/player.html?bvid="+mediaId+"&p="+part+"&autoplay=1&muted=1&danmaku=0&t="+((offsetMs+age.ElapsedMilliseconds)/1000));
         _=Task.Run(async ()=>{try{string line;while((line=await Console.In.ReadLineAsync())!=null){
             if(line=="quit")break;
             int channelMs;
-            if(line.StartsWith("clock ",StringComparison.Ordinal) && int.TryParse(line.Substring(6),out channelMs) && channelMs>=0){
+            if(!live && line.StartsWith("clock ",StringComparison.Ordinal) && int.TryParse(line.Substring(6),out channelMs) && channelMs>=0){
                 var received=age.ElapsedMilliseconds;
                 BeginInvoke(new Action(()=>{
                     if(!closing && Official(core.Source))core.PostWebMessageAsJson(json.Serialize(new {clock=(channelMs+age.ElapsedMilliseconds-received)/1000.0}));
                 }));
                 continue;
             }
-            if(line=="audio"||line=="mute"){var on=line=="audio";BeginInvoke(new Action(()=>{
-                if(closing)return;audible=on;core.IsMuted=!on;if(Official(core.Source))core.PostWebMessageAsString(on?"audio":"mute");
+            double level;
+            if(line.StartsWith("volume ",StringComparison.Ordinal)&&double.TryParse(line.Substring(7),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out level)&&level>=0&&level<=1){BeginInvoke(new Action(()=>{
+                if(closing)return;volume=level;core.IsMuted=volume==0;if(Official(core.Source))core.PostWebMessageAsJson(json.Serialize(new {volume}));
             }));}
         }}finally{if(!closing&&IsHandleCreated)BeginInvoke(new Action(Close));}});
     }
@@ -110,7 +118,7 @@ internal sealed class ScreenPlayer : Form
             if(raw.Length>2048)return;
             var f=json.Deserialize<Frame>(raw);
             if(f==null)return;
-            if(f.kind=="ended"){Packet(2,"");Close();return;}
+            if(f.kind=="ended"){if(live)Fail("本机直播已中断，可尝试重新连接");else {Packet(2,"");Close();}return;}
             if(f.kind=="error"){Fail(f.reason=="runtime"?"请更新 WebView2 运行时":"此视频无法由官方播放器提供独立画面");return;}
             if(f.kind!="frame"||f.width<1||f.height<1||f.width>1280||f.height>720||f.sourceWidth<1||f.sourceHeight<1||double.IsNaN(f.at)||double.IsInfinity(f.at)||f.at<0)return;
             lastFrame=age.ElapsedMilliseconds;
@@ -130,12 +138,72 @@ internal sealed class ScreenPlayer : Form
         base.Dispose(disposing);
     }
     [STAThread] static int Main(string[] args){
+        if(args.Length==2 && args[0]=="--parts" && Regex.IsMatch(args[1],@"\ABV[0-9A-Za-z]{10}\z")){
+            Application.EnableVisualStyles();
+            string directoryProfile;
+            using(var directory=new PartDirectory(args[1])){Application.Run(directory);directoryProfile=directory.Profile;}
+            ClearProfile(directoryProfile);
+            return 0;
+        }
         int part,offset;
-        if(args.Length!=4||!Regex.IsMatch(args[0],@"\ABV[0-9A-Za-z]{10}\z")||!int.TryParse(args[1],out part)||part<1||part>1000||!int.TryParse(args[2],out offset)||offset<0||!Regex.IsMatch(args[3],@"\AMiaomiaoPlaza_[0-9a-f]{32}\z"))return 2;
+        if(args.Length!=4||!Regex.IsMatch(args[0],@"\A(?:BV[0-9A-Za-z]{10}|live:[1-9][0-9]{0,11})\z")||!int.TryParse(args[1],out part)||part<1||part>1000||!int.TryParse(args[2],out offset)||offset<0||!Regex.IsMatch(args[3],@"\AMiaomiaoPlaza_[0-9a-f]{32}\z"))return 2;
         Application.EnableVisualStyles();
         string profile;
         using(var window=new ScreenPlayer(args[0],part,offset,args[3])){Application.Run(window);profile=window.profile;}
-        if(profile!=null)for(int n=0;n<10;n++)try{Directory.Delete(profile,true);break;}catch(IOException){System.Threading.Thread.Sleep(200);}catch(UnauthorizedAccessException){break;}
+        ClearProfile(profile);
         return 0;
     }
+    static void ClearProfile(string profile){
+        if(profile!=null)for(int n=0;n<10;n++)try{Directory.Delete(profile,true);break;}catch(IOException){System.Threading.Thread.Sleep(200);}catch(UnauthorizedAccessException){break;}
+    }
+}
+
+// Read the public part titles from the selected official video page.
+internal sealed class PartDirectory : Form {
+    readonly WebView2 web=new WebView2();
+    readonly string bv;
+    readonly Timer deadline=new Timer{Interval=17000};
+    public readonly string Profile=Path.Combine(Path.GetTempPath(),"MiaomiaoBeachPlayer",Guid.NewGuid().ToString("N"));
+    public PartDirectory(string id) {
+        bv=id;ShowInTaskbar=false;FormBorderStyle=FormBorderStyle.None;
+        StartPosition=FormStartPosition.Manual;Location=new Point(-12000,-12000);Controls.Add(web);
+        deadline.Tick+=(s,e)=>Close();
+        Shown+=async(s,e)=>{deadline.Start();try{await Open();}catch(Exception){if(!IsDisposed)Close();}};
+    }
+    bool Matches(string address){
+        Uri u;return Uri.TryCreate(address,UriKind.Absolute,out u)&&u.Scheme=="https"&&u.Host=="www.bilibili.com"&&
+            u.IsDefaultPort&&u.UserInfo==""&&u.AbsolutePath.TrimEnd('/')=="/video/"+bv;
+    }
+    async Task Open(){
+        var env=await CoreWebView2Environment.CreateAsync(null,Profile);
+        await web.EnsureCoreWebView2Async(env);
+        var core=web.CoreWebView2;core.IsMuted=true;
+        core.Settings.AreHostObjectsAllowed=false;core.Settings.AreDevToolsEnabled=false;
+        core.Settings.IsWebMessageEnabled=false;core.Settings.AreDefaultScriptDialogsEnabled=false;
+        core.PermissionRequested+=(s,e)=>e.State=CoreWebView2PermissionState.Deny;
+        core.NewWindowRequested+=(s,e)=>e.Handled=true;core.DownloadStarting+=(s,e)=>e.Cancel=true;
+        core.NavigationStarting+=(s,e)=>{if(!Matches(e.Uri))e.Cancel=true;};
+        core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.Media);
+        core.WebResourceRequested+=(s,e)=>{if(e.ResourceContext==CoreWebView2WebResourceContext.Media)
+            e.Response=env.CreateWebResourceResponse(null,204,"No Content","");};
+        core.DOMContentLoaded+=async(s,e)=>{
+            try{
+                for(int attempt=0;attempt<8 && !IsDisposed && Matches(core.Source);attempt++){
+                    var raw=await core.ExecuteScriptAsync(@"(()=>{const v=window.__INITIAL_STATE__?.videoData;
+                        const pages=v?.pages;
+                        if(v?.bvid!==location.pathname.split('/')[2] || !Array.isArray(pages) || !pages.length || pages.length>1000 ||
+                           !pages.every((p,i)=>p.page===i+1 && typeof p.part==='string'))return null;
+                        return pages.map(p=>p.part.slice(0,60).replace(/[\r\n]/g,' '));})()");
+                    if(raw!=null && raw.StartsWith("[") && raw.Length<=400000){
+                        var data=Encoding.UTF8.GetBytes(raw);
+                        using(var stream=Console.OpenStandardOutput())stream.Write(data,0,data.Length);
+                        break;
+                    }
+                    await Task.Delay(350);
+                }
+            }catch(Exception){}finally{if(!IsDisposed)Close();}
+        };
+        core.Navigate("https://www.bilibili.com/video/"+bv+"/");
+    }
+    protected override void Dispose(bool disposing){if(disposing)deadline.Dispose();base.Dispose(disposing);}
 }

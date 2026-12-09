@@ -20,7 +20,7 @@ Create a fresh single-player account with a starter or level 50 roster, import a
 
 Open **喵喵修改器** (Miaomiao Modifier) from either play mode for camera routes, video recording and shared furniture sets. Use the in-app flight component setup for a supported private game copy.
 
-Single-player saves are separated by login UID. The selected save can receive history-only and social-only supplements. After a preview and backup, the single-player helper can grant coins, starstones, diamonds, capsule tokens, Meow Coins and ROTA shop currency, unlock supported emotes and actions, and supply missing pieces from its furniture list. Updating the launcher does not automatically reimport an older archive. See the [single-player guide](docs/single-player.md) and [1.1.8 release notes](docs/RELEASE-1.1.8.md).
+Single-player saves are separated by login UID. The selected save can receive history-only and social-only supplements. After a preview and backup, the single-player helper can grant coins, starstones, diamonds, capsule tokens, Meow Coins and ROTA shop currency, unlock supported emotes and actions, and supply missing pieces from its furniture list. Updating the launcher does not automatically reimport an older archive. See the [single-player guide](docs/single-player.md) and [1.1.9 release notes](docs/RELEASE-1.1.9.md).
 
 Saved-home archives can be added to a local save's collection and visited using their owner UID. This keeps the player's own home unchanged.
 
@@ -30,7 +30,7 @@ Updates can be checked in Client Settings. Startup checks can be disabled there.
 
 ## Channel screens
 
-In Garden Plaza and ROTA Grand Stage, use current-channel chat to play a Bilibili video with `/点播 BV号`, check the screen with `/大屏`, or stop it with `/停播`. In Garden Plaza, `/传送屏幕` brings the screen in front of your character. Each public channel has its own playback. The matching single-player engine is included. Multiplayer hosts need Journey Server 1.1.9 or later.
+In Garden Plaza and ROTA Grand Stage, use current-channel chat to play a Bilibili video with `/点播 BV号`, check the screen with `/大屏`, or stop it with `/停播`. In Garden Plaza, `/传送屏幕` brings the screen in front of your character. Each public channel has its own playback. Press F8 to choose a part by title, queue a video, watch a live room, or set your local volume. The matching single-player engine is included. Multiplayer hosts need Journey Server 1.1.10 or later for live rooms and queues.
 
 ## Invited online playtest
 

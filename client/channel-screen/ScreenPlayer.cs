@@ -33,6 +33,7 @@ internal sealed class ScreenPlayer : Form
     int sequence;
     bool closing;
     double volume;
+    int quality=2;
     string profile;
     sealed class Frame {
         public string kind {get;set;}
@@ -89,7 +90,7 @@ internal sealed class ScreenPlayer : Form
                 if(shared!=null)shared.Dispose();
                 shared=env.CreateSharedBuffer(Capacity);
                 core.PostSharedBufferToScript(shared,CoreWebView2SharedBufferAccess.ReadWrite,json.Serialize(new {live,offset=(offsetMs+age.ElapsedMilliseconds)/1000.0}));
-                core.PostWebMessageAsJson(json.Serialize(new {volume}));
+                core.PostWebMessageAsJson(json.Serialize(new {volume,quality}));
             }catch(Exception ex){Fail(ex.Message);}
         };
         core.IsMuted=true;watchdog.Start();
@@ -97,6 +98,14 @@ internal sealed class ScreenPlayer : Form
                            : "https://player.bilibili.com/player.html?bvid="+mediaId+"&p="+part+"&autoplay=1&muted=1&danmaku=0&t="+((offsetMs+age.ElapsedMilliseconds)/1000));
         _=Task.Run(async ()=>{try{string line;while((line=await Console.In.ReadLineAsync())!=null){
             if(line=="quit")break;
+            int q;
+            if(line.StartsWith("quality ",StringComparison.Ordinal)&&int.TryParse(line.Substring(8),out q)&&q>=1&&q<=3){
+                BeginInvoke(new Action(()=>{
+                    if(closing)return;quality=q;
+                    if(Official(core.Source))core.PostWebMessageAsJson(json.Serialize(new {quality}));
+                }));
+                continue;
+            }
             int channelMs;
             if(!live && line.StartsWith("clock ",StringComparison.Ordinal) && int.TryParse(line.Substring(6),out channelMs) && channelMs>=0){
                 var received=age.ElapsedMilliseconds;
@@ -107,7 +116,7 @@ internal sealed class ScreenPlayer : Form
             }
             double level;
             if(line.StartsWith("volume ",StringComparison.Ordinal)&&double.TryParse(line.Substring(7),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out level)&&level>=0&&level<=1){BeginInvoke(new Action(()=>{
-                if(closing)return;volume=level;core.IsMuted=volume==0;if(Official(core.Source))core.PostWebMessageAsJson(json.Serialize(new {volume}));
+                if(closing)return;volume=level;core.IsMuted=volume==0;if(Official(core.Source))core.PostWebMessageAsJson(json.Serialize(new {volume,quality}));
             }));}
         }}finally{if(!closing&&IsHandleCreated)BeginInvoke(new Action(Close));}});
     }

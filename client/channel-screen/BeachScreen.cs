@@ -58,6 +58,7 @@ public sealed class BeachScreen : MonoBehaviour {
     float lastPair=-20, lastContact;
     static string Base64Url(byte[] bytes)=>Convert.ToBase64String(bytes).TrimEnd('=').Replace('+','-').Replace('/','_');
     public void Start(){
+        quality=Math.Clamp(PlayerPrefs.GetInt("miaomiao.screen.quality",0),0,4);
         volume=PlayerPrefs.GetFloat("miaomiao.screen.volume",.5f);
         var root=System.Environment.GetEnvironmentVariable("MIAOMIAO_BEACH_DISPATCH");
         if(Uri.TryCreate(root,UriKind.Absolute,out var address) && string.IsNullOrEmpty(address.UserInfo) &&
@@ -77,6 +78,42 @@ public sealed class BeachScreen : MonoBehaviour {
     float next, requestUntil, nextMesh, lastSend;
     string pending;
     bool open, audible;
+    int quality, lastQuality=-1, endRetries;
+    float endNext,endUntil,qualityCheck;
+    MeshRenderer faceMonitor;
+    (ulong room,ulong playback,int nextPart)? endPending;
+    readonly string[] qualityLabels={"自动","省电 360p","均衡 540p","清晰 720p","仅同步"};
+    void RetryEnd(){
+        float now=Time.realtimeSinceStartup;
+        if(endPending is {} old && (view?.Room!=old.room||view.Playback!=old.playback||!HasMedia||now>endUntil)){
+            if(now>endUntil&&view?.Room==old.room&&view.Playback==old.playback&&HasMedia)
+                status="片尾同步超时，可手动切换下一条";
+            endPending=null;
+        }
+        while(completedVideos.TryDequeue(out var f)){
+            if(view?.Room!=f.room||view.Playback!=f.playback||!HasMedia||endPending.HasValue)continue;
+            endPending=f;endRetries=0;endNext=now;endUntil=now+35f;
+        }
+        if(endPending is {} next&&now>=endNext&&pending==null&&requestUntil<=now&&now-lastSend>=.24f){
+            Send("ended "+next.room+" "+next.playback+(next.nextPart>0?" "+next.nextPart:""));
+            endNext=now+Math.Min(8,1<<Math.Min(3,endRetries++));
+        }
+    }
+    void UpdateQuality(){
+        if(lastQuality!=-1 && Time.realtimeSinceStartup<qualityCheck)return;
+        qualityCheck=Time.realtimeSinceStartup+.7f;
+        int active=quality==0?2:quality;
+        if(!Application.isFocused)active=1;
+        else if(quality==0) {
+            var focus=fixedStage?stageFaces[0]:faceMonitor;
+            var cam=Camera.main;
+            if(focus&&cam){
+                float distance=Vector3.Distance(cam.transform.position,focus.bounds.center);
+                active=(!focus.isVisible||distance>48f)?1:distance<18f?3:2;
+            }
+        }
+        if(child!=null&&active!=lastQuality){WriteControl("quality "+active);lastQuality=active;}
+    }
     float volume;
     CursorLockMode previousLock;
     bool previousCursor;
@@ -150,9 +187,8 @@ public sealed class BeachScreen : MonoBehaviour {
                 Apply(v,reply.stamp);
             }catch(Exception e){status=e.Message;}
         }
-        if(pending==null && requestUntil<=Time.realtimeSinceStartup && Time.realtimeSinceStartup-lastSend>=.24f &&
-           completedVideos.TryDequeue(out var finished) && view?.Room==finished.room && view.Playback==finished.playback)
-            Send("ended "+finished.room+" "+finished.playback+(finished.nextPart>0?" "+finished.nextPart:""));
+        RetryEnd();
+        UpdateQuality();
         if(view!=null && Input.GetKeyDown(KeyCode.F8))Menu(!open);
         if(open&&Input.GetKeyDown(KeyCode.Escape))Menu(false);
         if(!open && screen && Input.GetMouseButtonDown(0) && Camera.main) {
@@ -241,7 +277,7 @@ public sealed class BeachScreen : MonoBehaviour {
             var a=v.Position;
             screen.transform.SetPositionAndRotation(new Vector3(a[0],a[1],a[2]),Quaternion.Euler(0,v.Yaw,0));
         }else if(!fixedStage)screen.transform.SetPositionAndRotation(origin,originalAngle);
-        var current=HasMedia?v.Room+"/"+v.Playback:"";
+        var current=HasMedia&&quality!=4?v.Room+"/"+v.Playback:"";
         if(key!=current){StopPlayer();key=current;if(key!="")StartPlayer(v,stamp);}
         else if(child!=null && !string.IsNullOrEmpty(v.BV))WriteControl("clock "+ChannelTime(v,stamp).ToString(CultureInfo.InvariantCulture));
     }
@@ -305,7 +341,7 @@ public sealed class BeachScreen : MonoBehaviour {
     void Attach(Mesh m,Material mat,bool click){
         var g=new GameObject(m.name);g.transform.SetParent(screen.transform,false);
         g.AddComponent<MeshFilter>().sharedMesh=m;g.AddComponent<MeshRenderer>().sharedMaterial=mat;
-        if(click){var box=g.AddComponent<BoxCollider>();box.center=m.bounds.center;
+        if(click){faceMonitor=g.GetComponent<MeshRenderer>();var box=g.AddComponent<BoxCollider>();box.center=m.bounds.center;
             var sz=m.bounds.size;box.size=Vector3.Max(sz,new Vector3(.2f,.2f,.2f));}
     }
     void SetTexture(Texture tex){
@@ -327,7 +363,7 @@ public sealed class BeachScreen : MonoBehaviour {
             frameLock=new Mutex(false,name+".lock");seen=0;
             start.ArgumentList.Add(name);
             child=Process.Start(start);var process=child;int token=serial;
-            status="正在打开 B 站播放器";if(audible)Audio();
+            status="正在打开 B 站播放器";lastQuality=-1;UpdateQuality();if(audible)Audio();
             Task.Run(()=>{
                 try{using var r=new BinaryReader(process.StandardOutput.BaseStream);
                     while(true){int kind=r.ReadByte();int len=r.ReadInt32();
@@ -382,7 +418,7 @@ public sealed class BeachScreen : MonoBehaviour {
         SetTexture(Texture2D.blackTexture);
     }
     void ResetRoom(){
-        Menu(false);ClearParts();field="";partNumber="1";liveTab=false;showQueue=false;queuePage=0;++requestId;requestUntil=0;pending=null;StopPlayer();view=null;nextMesh=0;
+        endPending=null;completedVideos.Clear();Menu(false);ClearParts();field="";partNumber="1";liveTab=false;showQueue=false;queuePage=0;++requestId;requestUntil=0;pending=null;StopPlayer();view=null;nextMesh=0;
         if(fixedStage){
             for(int i=0;i<stageFaces.Length;i++){
                 if(stageFaces[i] && stageFaces[i].sharedMaterial==surface)stageFaces[i].sharedMaterial=stageMaterials[i];
@@ -463,7 +499,7 @@ public sealed class BeachScreen : MonoBehaviour {
         bool list=!showQueue&&!liveTab&&partTitles.Length>0;
         int queued=view?.Queue?.Length??0;
         bool expanded=list||showQueue;
-        int bottom=expanded?504:351;
+        int bottom=expanded?536:383;
         GUI.Box(new Rect(18,78,414,bottom+10),view?.Scene==1000?"罗塔大舞台 · 固定大屏":"花园广场 · 频道大屏");
         var current=!HasMedia?"频道空闲":(!string.IsNullOrEmpty(view.LiveRoom)?"直播间 "+view.LiveRoom:view.BV+" · P"+view.Part);
         GUI.Label(new Rect(32,104,375,26),current);
@@ -517,7 +553,15 @@ public sealed class BeachScreen : MonoBehaviour {
         if(!liveTab&&GUI.Button(new Rect(32,footer,106,27),"加入队列"))SelectVideo(true);
         if(queued>0&&GUI.Button(new Rect(147,footer,111,27),"下一条 ("+queued+")"))Act("next");
         GUI.Label(new Rect(32,footer+32,375,22),queued>0?"队首 "+view.Queue[0].BV+" · P"+view.Queue[0].Part:"队列空闲");
-        int controls=footer+59;
+        GUI.Label(new Rect(32,footer+58,122,26),"本机画质");
+        if(GUI.Button(new Rect(147,footer+58,260,26),qualityLabels[quality]+"  ·  切换")){
+            quality=(quality+1)%qualityLabels.Length;qualityCheck=0;
+            PlayerPrefs.SetInt("miaomiao.screen.quality",quality);
+            if(quality==4){StopPlayer();key="";status="本机不播放，保持频道同步";}
+            else if(quality==0){status="正在恢复播放";Send("read");}
+            UpdateQuality();
+        }
+        int controls=footer+91;
         GUI.Label(new Rect(147,controls,50,24),"音量");
         float nextVolume=GUI.HorizontalSlider(new Rect(194,controls+4,101,20),volume,0f,1f);
         if(Math.Abs(nextVolume-volume)>.001f){volume=nextVolume;PlayerPrefs.SetFloat("miaomiao.screen.volume",volume);Audio();}

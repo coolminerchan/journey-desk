@@ -16,11 +16,11 @@ Only the client package is needed. An existing compatible client installation is
 
 ## Usage
 
-Create a fresh single-player account with a starter or level 50 roster, import an existing archive, or import a connection Key supplied by your administrator. Select the existing installation when prompted.
+Create a fresh single-player account with a starter or level 50 roster, import an existing archive, or use the personal code or PC Key supplied by your administrator. In **连接与启动**, paste your code, check the server address and click **保存并进入**. Select the existing installation when prompted.
 
 Open **喵喵修改器** (Miaomiao Modifier) from either play mode for camera routes, video recording and shared furniture sets. Use the in-app flight component setup for a supported private game copy.
 
-Single-player saves are separated by login UID. The launcher shows recent recovery points and can restore damaged save metadata from a verified snapshot for that UID. The selected save can receive history-only and social-only supplements. After a preview and backup, the single-player helper can grant coins, starstones, diamonds, capsule tokens, Meow Coins and ROTA shop currency, unlock supported emotes and actions, and supply missing pieces from its furniture list. Updating the launcher does not automatically reimport an older archive. See the [single-player guide](docs/single-player.md) and [1.2.0 release notes](docs/RELEASE-1.2.0.md).
+Single-player saves are separated by login UID. The launcher shows recent recovery points and can restore damaged save metadata from a verified snapshot for that UID. The selected save can receive history-only and social-only supplements. After a preview and backup, the single-player helper can grant coins, starstones, diamonds, capsule tokens, Meow Coins and ROTA shop currency, unlock supported emotes and actions, and supply missing pieces from its furniture list. Updating the launcher does not automatically reimport an older archive. See the [single-player guide](docs/single-player.md) and [1.2.1 release notes](docs/RELEASE-1.2.1.md).
 
 Saved-home archives can be added to a local save's collection and visited using their owner UID. This keeps the player's own home unchanged.
 
@@ -34,9 +34,9 @@ In Garden Plaza and ROTA Grand Stage, use current-channel chat to play a Bilibil
 
 ## Invited online playtest
 
-Administrators can download the separate [miaomiao Journey Server](https://github.com/coolminerchan/journey-server). Players only need the client and their own host-issued connection Key.
+Administrators can download the separate [miaomiao Journey Server](https://github.com/coolminerchan/journey-server). Players only need the client and their own personal code or PC Key from the host.
 
-Online access is by invitation to the administrator's private server. Each player imports their own privately issued connection Key; no server deployment or shared account credential is distributed here. The verified TapTap and Bilibili PC builds documented in the client guide are supported when the channel, program, resources and server compatibility profile match. Program fingerprints and signed-resource checks remain enabled.
+Online access is by invitation to the administrator's private server. Personal codes require Journey Server 1.2.1 or later. Keep your code private and request a replacement from the administrator if you lose it. The verified TapTap and Bilibili PC builds documented in the client guide are supported when the channel, program, resources and server compatibility profile match. Program fingerprints and signed-resource checks remain enabled.
 
 Single-player play remains included, together with its local engine, corresponding source and dependency licenses. Shared-channel scene histories without consistent account ownership are retained as raw archive evidence, rather than promoted to personal completion states.
 
@@ -46,7 +46,7 @@ Single-player play remains included, together with its local engine, correspondi
 
 ## Issues
 
-Include the application version, Windows build, client channel, reproduction steps, and error text. Keep archives, connection Keys, and raw recordings private.
+Include the application version, Windows build, client channel, reproduction steps, and error text. Keep archives, connection codes, Key files and raw recordings private.
 
 ## Credits
 十分感谢**雪蓉水儿**、**来块薄荷塘**、**纳斯卡NASIKA**、**甜栗栗☃**对本项目的测试！

@@ -12,21 +12,23 @@ Windows x64 and Android clients for single-player archives and online sessions.
 3. Run `游戏启动器.exe`, keeping `runtime` and `resources` beside it.
 4. Install [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/consumer/) if it is missing.
 
-The Windows launcher uses your existing compatible TapTap or Bilibili game installation.
+The Windows launcher uses your existing compatible TapTap or Bilibili game installation. To update from Windows 1.2.2, open **客户端设置** and check for the signed incremental update.
 
 ## Android setup
 
 Download all Android archive parts from [Releases](https://github.com/coolminerchan/journey-desk/releases), save them in the same directory, and verify them against `Android-SHA256SUMS.txt`. Open the `.7z.001` part in 7-Zip and extract the single APK. Install it on your device.
 
-To upgrade Android 0.4.0 or 0.4.1, select **设置 → 从本地增量包更新** and choose the matching `.jupd` patch. From 0.4.2 onward, select **设置 → 检查在线更新** to check for signed updates. Keep your existing installation and back up your save before upgrading. See the [1.2.2 release notes](docs/RELEASE-1.2.2.md).
+To upgrade Android 0.4.0 or 0.4.1, select **设置 → 从本地增量包更新** and choose the matching `.jupd` patch. From 0.4.2 onward, select **设置 → 检查在线更新** to check for signed updates. Keep your existing installation and back up your save before upgrading. For earlier patches, see the [1.2.2 release notes](docs/RELEASE-1.2.2.md). Allow 8 to 10 GB of free space for Android updates. After a successful installation, you can remove unneeded installer files from `Download/Journey`. Complete initial Android sign-in within three minutes. If it expires, return to the launcher and start again.
 
 ## Windows usage
+
+Select a save card to switch players. Click the illustration title on the home screen to choose from nine illustrations or use the arrows to switch. Single-player and online play remember separate selections.
 
 Create a fresh single-player account with a starter or level 50 roster, import an existing archive, or use the personal code or PC Key supplied by your administrator. In **连接与启动**, paste your code, check the server address and click **保存并进入**. Select the existing installation when prompted.
 
 Open **喵喵修改器** (Miaomiao Modifier) from either play mode for camera routes, video recording and shared furniture sets. Use the in-app flight component setup for a supported private game copy.
 
-Single-player saves are separated by login UID. The launcher shows recent recovery points and can restore damaged save metadata from a verified snapshot for that UID. The selected save can receive history-only and social-only supplements. After a preview and backup, the single-player helper can grant coins, starstones, diamonds, capsule tokens, Meow Coins and ROTA shop currency, unlock supported emotes and actions, and supply missing pieces from its furniture list. Updating the launcher does not automatically reimport an older archive. See the [single-player guide](docs/single-player.md) and [1.2.2 release notes](docs/RELEASE-1.2.2.md).
+Single-player saves are separated by login UID. The launcher shows recent recovery points and can restore damaged save metadata from a verified snapshot for that UID. The selected save can receive history-only and social-only supplements. After a preview and backup, the single-player helper can grant coins, starstones, diamonds, capsule tokens, Meow Coins and ROTA shop currency, unlock supported emotes and actions, and supply missing pieces from its furniture list. Updating the launcher does not automatically reimport an older archive. See the [single-player guide](docs/single-player.md) and [1.2.3 release notes](docs/RELEASE-1.2.3.md).
 
 Saved-home archives can be added to a local save's collection and visited using their owner UID. This keeps the player's own home unchanged.
 

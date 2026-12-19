@@ -3,24 +3,30 @@
 
 # miaomiao Journey
 
-A Windows x64 client for single-player archives and invited online sessions.
+Windows x64 and Android clients for single-player archives and online sessions.
 
-## Setup
+## Windows setup
 
 1. Download the Windows x64 client package from [Releases](https://github.com/coolminerchan/journey-desk/releases).
 2. Extract the complete package into a writable directory.
 3. Run `游戏启动器.exe`, keeping `runtime` and `resources` beside it.
 4. Install [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/consumer/) if it is missing.
 
-Only the client package is needed. An existing compatible client installation is required and is not included.
+The Windows launcher uses your existing compatible TapTap or Bilibili game installation.
 
-## Usage
+## Android setup
+
+Download all Android archive parts from [Releases](https://github.com/coolminerchan/journey-desk/releases), save them in the same directory, and verify them against `Android-SHA256SUMS.txt`. Open the `.7z.001` part in 7-Zip and extract the single APK. Install it on your device.
+
+To upgrade Android 0.4.0 or 0.4.1, select **设置 → 从本地增量包更新** and choose the matching `.jupd` patch. From 0.4.2 onward, select **设置 → 检查在线更新** to check for signed updates. Keep your existing installation and back up your save before upgrading. See the [1.2.2 release notes](docs/RELEASE-1.2.2.md).
+
+## Windows usage
 
 Create a fresh single-player account with a starter or level 50 roster, import an existing archive, or use the personal code or PC Key supplied by your administrator. In **连接与启动**, paste your code, check the server address and click **保存并进入**. Select the existing installation when prompted.
 
 Open **喵喵修改器** (Miaomiao Modifier) from either play mode for camera routes, video recording and shared furniture sets. Use the in-app flight component setup for a supported private game copy.
 
-Single-player saves are separated by login UID. The launcher shows recent recovery points and can restore damaged save metadata from a verified snapshot for that UID. The selected save can receive history-only and social-only supplements. After a preview and backup, the single-player helper can grant coins, starstones, diamonds, capsule tokens, Meow Coins and ROTA shop currency, unlock supported emotes and actions, and supply missing pieces from its furniture list. Updating the launcher does not automatically reimport an older archive. See the [single-player guide](docs/single-player.md) and [1.2.1 release notes](docs/RELEASE-1.2.1.md).
+Single-player saves are separated by login UID. The launcher shows recent recovery points and can restore damaged save metadata from a verified snapshot for that UID. The selected save can receive history-only and social-only supplements. After a preview and backup, the single-player helper can grant coins, starstones, diamonds, capsule tokens, Meow Coins and ROTA shop currency, unlock supported emotes and actions, and supply missing pieces from its furniture list. Updating the launcher does not automatically reimport an older archive. See the [single-player guide](docs/single-player.md) and [1.2.2 release notes](docs/RELEASE-1.2.2.md).
 
 Saved-home archives can be added to a local save's collection and visited using their owner UID. This keeps the player's own home unchanged.
 
@@ -32,7 +38,7 @@ Updates can be checked in Client Settings. Startup checks can be disabled there.
 
 In Garden Plaza and ROTA Grand Stage, use current-channel chat to play a Bilibili video with `/点播 BV号`, check the screen with `/大屏`, or stop it with `/停播`. In Garden Plaza, `/传送屏幕` brings the screen in front of your character. Each public channel has its own playback. Press F8 to choose a part by title, queue a video, watch a live room, or set your local volume. The matching single-player engine is included. Multiplayer hosts need Journey Server 1.1.10 or later for live rooms and queues.
 
-## Invited online playtest
+## Online play
 
 Administrators can download the separate [miaomiao Journey Server](https://github.com/coolminerchan/journey-server). Players only need the client and their own personal code or PC Key from the host.
 
@@ -46,7 +52,7 @@ Single-player play remains included, together with its local engine, correspondi
 
 ## Issues
 
-Include the application version, Windows build, client channel, reproduction steps, and error text. Keep archives, connection codes, Key files and raw recordings private.
+Include the application version, operating system, client channel, reproduction steps, and error text. Keep archives, connection codes, Key files and raw recordings private.
 
 ## Credits
 十分感谢**雪蓉水儿**、**来块薄荷塘**、**纳斯卡NASIKA**、**甜栗栗☃**对本项目的测试！

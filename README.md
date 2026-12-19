@@ -18,7 +18,7 @@ The Windows launcher uses your existing compatible TapTap or Bilibili game insta
 
 Download all Android archive parts from [Releases](https://github.com/coolminerchan/journey-desk/releases), save them in the same directory, and verify them against `Android-SHA256SUMS.txt`. Open the `.7z.001` part in 7-Zip and extract the single APK. Install it on your device.
 
-To upgrade Android 0.4.0 or 0.4.1, select **设置 → 从本地增量包更新** and choose the matching `.jupd` patch. From 0.4.2 onward, select **设置 → 检查在线更新** to check for signed updates. Keep your existing installation and back up your save before upgrading. For earlier patches, see the [1.2.2 release notes](docs/RELEASE-1.2.2.md). Allow 8 to 10 GB of free space for Android updates. After a successful installation, you can remove unneeded installer files from `Download/Journey`. Complete initial Android sign-in within three minutes. If it expires, return to the launcher and start again.
+To upgrade Android 0.4.0 or 0.4.1, select **设置 → 从本地增量包更新** and choose the matching `.jupd` patch. From 0.4.2 onward, select **设置 → 检查在线更新** to check for signed updates. Keep your existing installation and back up your save before upgrading. For earlier patches, see the [1.2.2 release notes](docs/RELEASE-1.2.2.md). Allow 8 to 10 GB of free space for Android updates. Android 0.4.2 and 0.4.3 can upgrade directly to 0.4.4. Open the updated launcher to let it remove verified installer copies in the background. Online patches are cleaned up automatically. Files you selected manually are kept. Complete initial Android sign-in within three minutes. If it expires, return to the launcher and start again.
 
 ## Windows usage
 

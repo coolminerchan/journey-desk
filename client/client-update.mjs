@@ -247,7 +247,7 @@ export class ClientUpdater {
     }
     const file = join(root, `client-${release.version}-${randomUUID()}.zip`), pending = file + '.part'
     this.set({ phase: 'downloading', progress: 0, error: '', updateKind: delta ? 'delta' : 'full', downloadBytes: release.bytes })
-    let handle, target, pendingOwner, fileOwner, prepared = false, retainArchive = false
+    let handle, target, targetOwner, pendingOwner, fileOwner, prepared = false, retainArchive = false
     try {
       let downloaded = false, lastError
       for (const [attempt, source] of this.sources(this.releaseSource).entries()) {
@@ -287,8 +287,11 @@ export class ClientUpdater {
       if (this.abort.signal.aborted) throw Error('更新已取消')
       const installed = JSON.parse(await this.ctx.command(this.ctx.python(), args, { persistent: true }).done)
       await requireRoot()
-      if (this.abort.signal.aborted) throw Error('更新已取消')
       if (!installed.executable || installed.version !== release.version || installed.path !== target || (delta && installed.kind !== 'delta')) throw new Error('更新包安装验证失败')
+      const created = await lstat(target, { bigint:true })
+      if (!created.isDirectory() || created.isSymbolicLink()) throw Error('Update staging directory changed')
+      targetOwner = created
+      if (this.abort.signal.aborted) throw Error('更新已取消')
       const { version: fromVersion } = await this.config()
       installed.manifestHash = this.release.manifestHash ?? installed.manifest_sha256
       if (this.release.manifestHash) {
@@ -311,12 +314,13 @@ export class ClientUpdater {
       if (!retainArchive) await removeDownload(file, fileOwner)
       // Only this attempt's uniquely named, unredirected stage is disposable.
       // Earlier prepared versions and the installed application remain intact.
-      if (target && !prepared) {
+      if (targetOwner && !prepared) {
         try {
+          await requireRoot()
           const owner = await canonicalDirectory(root)
           if (dirname(target) === owner && /^version-\d+\.\d+\.\d+-[a-f0-9-]{36}$/.test(basename(target))) {
             const path = await canonicalDirectory(target)
-            if (dirname(path) === owner) await rm(path, { recursive: true, force: true, maxRetries: 3 })
+            if (dirname(path) === owner && sameFile(await lstat(path, { bigint:true }), targetOwner)) await rm(path, { recursive: true, force: true, maxRetries: 3 })
           }
         } catch { /* Missing or redirected stages are not cleanup candidates. */ }
       }

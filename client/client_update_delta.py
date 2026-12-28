@@ -1,6 +1,8 @@
 """Reconstruct a signed delta into a separate, fully verified client package."""
 import hashlib
 import json
+import os
+import time
 from pathlib import Path
 import re
 import shutil
@@ -94,6 +96,84 @@ def canonical_directory(path):
     return path.resolve(strict=True)
 
 
+def _verify_retry_tree(stage, expected):
+    # Recheck the bytes from the verified archive or delta manifest after waiting.
+    seen = set()
+    directories = {p for name in expected for p in Path(name).parents}
+
+    def visit(directory):
+        for item in directory.iterdir():
+            st = item.lstat()
+            if stat.S_ISLNK(st.st_mode) or getattr(st, 'st_file_attributes', 0) & 0x400:
+                raise ValueError('Redirected staging entry')
+            if stat.S_ISDIR(st.st_mode):
+                if item.relative_to(stage) not in directories:
+                    raise ValueError('Unexpected staging directory')
+                visit(item)
+                continue
+            name = item.relative_to(stage).as_posix()
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or name not in expected or digest(item) != expected[name]:
+                raise ValueError('Staged file changed during rename retry')
+            seen.add(name)
+    visit(stage)
+    if seen != expected.keys():
+        raise ValueError('Missing staged files during rename retry')
+
+
+def commit_stage(stage, output, expected):
+    """Publish only our own sibling temporary directory to a new Windows destination."""
+    if (stage.name != 'product' or stage.parent.parent != output.parent or
+            not stage.parent.name.startswith(('.client-install-', '.client-delta-'))):
+        raise ValueError('Unexpected update staging directory')
+
+    def identities():
+        owners = [canonical_directory(p).stat() for p in (output.parent, stage.parent, stage)]
+        if any(st.st_dev != owners[0].st_dev for st in owners):
+            raise ValueError('Update staging must stay on the same volume')
+        return [(st.st_dev, st.st_ino) for st in owners]
+
+    original = identities()
+
+    def available():
+        if identities() != original:
+            raise ValueError('Update staging directory changed')
+        try:
+            output.lstat()
+        except FileNotFoundError:
+            return
+        raise FileExistsError(output)
+
+    available()
+    first = None
+    for delay in (0, 0.25, 0.5, 1, 2, 3, 4):
+        if first is not None:
+            if time.monotonic() + delay > deadline:
+                break
+            time.sleep(delay)
+            try:
+                available()
+                _verify_retry_tree(stage, expected)
+                available()
+            except (OSError, ValueError) as changed:
+                raise changed from first
+            if time.monotonic() > deadline:
+                break
+        try:
+            # Windows rename has no replace flag, including when a target appears after lstat.
+            stage.rename(output)
+            return
+        except OSError as exc:
+            if os.name != 'nt' or getattr(exc, 'winerror', None) not in (5, 32, 33):
+                if first is not None:
+                    raise exc from first
+                raise
+            if first is None:
+                first = exc
+                deadline = time.monotonic() + 16
+    raise first
+
+
+
 def install_delta(source, output, version, expected_hash, base, from_version, base_hash, target_hash):
     if (not all(isinstance(v, str) and VERSION.fullmatch(v) for v in (version, from_version))
             or not all(isinstance(v, str) and HASH.fullmatch(v) for v in (expected_hash, base_hash, target_hash))):
@@ -181,6 +261,8 @@ def install_delta(source, output, version, expected_hash, base, from_version, ba
                     or trust.get('repository') != previous_trust.get('repository')
                     or trust.get('public_key', '').strip() != previous_trust.get('public_key', '').strip()):
                 raise ValueError('Delta product or publisher mismatch')
-            stage.replace(output)
+            expected_files = {name: row['sha256'] for name, row in after.items()}
+            expected_files['app-files.json'] = target_hash
+            commit_stage(stage, output, expected_files)
     return dict(path=str(output), executable=str(output / '游戏启动器.exe'), version=version,
                 kind='delta', changed_files=len(changed), reused_files=len(after) - len(changed), removed_files=len(removed))

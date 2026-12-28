@@ -27,7 +27,9 @@ for (const signedInventory of [true, false]) test('prepared update survives offl
       for (const [name,value] of Object.entries(files)) {
         await mkdir(dirname(join(root,name)),{recursive:true}); await writeFile(join(root,name), value)
       }
-      await copyFile(join(scripts, 'client_update_package.py'),join(root,'resources/app/client_update_package.py'))
+      for (const name of ['client_update_package.py', 'client_update_delta.py']) {
+        await copyFile(join(scripts, name), join(root, 'resources/app', name))
+      }
       await createManifest(root,version)
     }
     await make(install,'1.0.3'); await make(bundle,'1.1.0'); await mkdir(userData)

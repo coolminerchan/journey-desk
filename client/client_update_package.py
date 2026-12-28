@@ -10,6 +10,7 @@ from zipfile import ZipFile
 
 
 def install(source, output, version, expected_hash):
+    from client_update_delta import commit_stage
     source, output = Path(source), Path(output).absolute()
     if not re.fullmatch(r'\d{1,5}\.\d{1,5}\.\d{1,5}', version) or not re.fullmatch('[a-f0-9]{64}', expected_hash):
         raise ValueError('Invalid release metadata')
@@ -61,14 +62,18 @@ def install(source, output, version, expected_hash):
         with tempfile.TemporaryDirectory(dir=output.parent, prefix='.client-install-') as directory:
             stage = Path(directory) / 'product'
             stage.mkdir()
+            expected_files = {}
             for name, info in files:
+                member_hash = hashlib.sha256()
                 target = stage / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 # Stream through ZipExtFile to enforce CRC without loading it all.
                 with archive.open(info) as stream, target.open('xb') as sink:
                     for chunk in iter(lambda: stream.read(1 << 20), b''):
                         sink.write(chunk)
-            stage.replace(output)
+                        member_hash.update(chunk)
+                expected_files[name] = member_hash.hexdigest()
+            commit_stage(stage, output, expected_files)
     result = dict(path=str(output), executable=str(output / '游戏启动器.exe'), version=version)
     inventory = output / 'app-files.json'
     if inventory.exists() and inventory.stat().st_size <= 4 << 20:
@@ -112,10 +117,9 @@ if __name__ == '__main__':
             sys.exit(0)
         if not args.output:
             parser.error('--output is required for installation')
+        # The embedded interpreter does not put this script's siblings on sys.path.
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
         if args.base_installation:
-            # Embedded Windows Python uses a fixed ._pth and does not add the
-            # script directory automatically. Load only this bundled sibling.
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
             from client_update_delta import install_delta
             result = install_delta(args.input, args.output, args.version, args.sha256,
                 args.base_installation, args.from_version, args.base_manifest_sha256, args.target_manifest_sha256)
